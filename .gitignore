@@ -1,0 +1,36 @@
+# Environments
+venv/
+env/
+ENV/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Temporary workspace & files
+temp_workspace/*
+!temp_workspace/.gitkeep
+*.bak
+*.tmp
+*.log
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets / Environment variables
+.env
+*.pem
+
+# Large binary tools (install separately - see README)
+yt-dlp_win/
+*.exe
+*.dll
+
+# Downloads output folder
+downloads/
+output/

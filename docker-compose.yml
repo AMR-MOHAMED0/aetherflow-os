@@ -1,0 +1,13 @@
+version: '3.8'
+
+services:
+  aetherflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aetherflow-os
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./temp_workspace:/app/temp_workspace
+    restart: unless-stopped
