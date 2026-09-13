@@ -1,6 +1,6 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/google/material-design-icons/master/symbols/web/brightness_empty/materialsymbolsoutlined/brightness_empty_48px.svg" width="120" alt="Logo">
-  <h1>AetherFlow OS v5.0 <br> <i>Azzrk Elite Edition</i></h1>
+  <h1>AetherFlow OS v5.0</h1>
   <p>The Ultimate Cyber-Glassmorphism Neural Production Suite.</p>
 </div>
 
@@ -61,7 +61,5 @@ The script will silently verify your environment, dynamically navigate to the ro
 
 ## 👤 Credits
 - **Lead Software Engineer:** Amr Mohamed Mahmoud
-- **Team Leader:** Yousef Hegazy
-- **Chief Executive:** Mustafa Fawzy
 
-*Engineered with passion for the Azzrk Creative Team. v5.0 Elite Edition.*
+
