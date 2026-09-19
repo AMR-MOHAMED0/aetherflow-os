@@ -13,7 +13,7 @@
 </head>
 <body>
 
-<div id="cursor-dot"  aria-hidden="true"></div>
+<div id="cursor-dot" aria-hidden="true"></div>
 <div id="cursor-ring" aria-hidden="true"></div>
 
 <div id="toasts" role="status" aria-live="polite"></div>
@@ -32,42 +32,48 @@
     </div>
 
     <nav>
-      <!-- Visuals -->
-      <div class="nav-label">Visuals</div>
-      <a class="nav-item active" id="nav-batch" href="#" role="button" onclick="setView('batch');return false;" aria-current="page">
+      <!-- Creative Studio -->
+      <div class="nav-label">Creative Studio</div>
+      <a class="nav-item active" id="nav-batch" href="javascript:void(0)" role="button" onclick="setView('batch');return false;" aria-current="page">
         <span class="nav-icon" aria-hidden="true">🖼️</span><span>Batch Alpha</span><div class="nav-dot"></div>
       </a>
-      <a class="nav-item" id="nav-upscale" href="#" role="button" onclick="setView('upscale');return false;">
+      <a class="nav-item" id="nav-upscale" href="javascript:void(0)" role="button" onclick="setView('upscale');return false;">
         <span class="nav-icon" aria-hidden="true">✨</span><span>Aether Upscale</span><div class="nav-dot"></div>
       </a>
-      <a class="nav-item" id="nav-clean-plate" href="#" role="button" onclick="setView('clean-plate');return false;">
+      <a class="nav-item" id="nav-clean-plate" href="javascript:void(0)" role="button" onclick="setView('clean-plate');return false;">
         <span class="nav-icon" aria-hidden="true">🧹</span><span>Clean-Plate</span><div class="nav-dot"></div>
+      </a>
+      <a class="nav-item" id="nav-converter" href="javascript:void(0)" role="button" onclick="setView('converter');return false;">
+        <span class="nav-icon" aria-hidden="true">🔄</span><span>Universal Converter</span><div class="nav-dot"></div>
       </a>
 
       <!-- Audio -->
       <div class="nav-divider" role="separator"></div>
       <div class="nav-label">Audio & Media</div>
-      <a class="nav-item" id="nav-sonic" href="#" role="button" onclick="setView('sonic');return false;">
+      <a class="nav-item" id="nav-sonic" href="javascript:void(0)" role="button" onclick="setView('sonic');return false;">
         <span class="nav-icon" aria-hidden="true">🎵</span><span>Sonic Edit</span><div class="nav-dot"></div>
       </a>
-      <a class="nav-item" id="nav-fetcher" href="#" role="button" onclick="setView('fetcher');return false;">
+      <a class="nav-item" id="nav-neural-voice" href="javascript:void(0)" role="button" onclick="setView('neural-voice');return false;">
+        <span class="nav-icon" aria-hidden="true">🎙️</span><span>Neural Voice</span><div class="nav-dot"></div>
+      </a>
+      <a class="nav-item" id="nav-fetcher" href="javascript:void(0)" role="button" onclick="setView('fetcher');return false;">
         <span class="nav-icon" aria-hidden="true">📡</span><span>Media Fetcher</span><div class="nav-dot"></div>
       </a>
-      <a class="nav-item" id="nav-transcribe" href="#" role="button" onclick="setView('transcribe');return false;">
+      <a class="nav-item" id="nav-transcribe" href="javascript:void(0)" role="button" onclick="setView('transcribe');return false;">
         <span class="nav-icon" aria-hidden="true">📝</span><span>Transcribe</span><div class="nav-dot"></div>
       </a>
 
       <!-- AI Text -->
       <div class="nav-divider" role="separator"></div>
       <div class="nav-label">AI Text</div>
-      <a class="nav-item" id="nav-omni-campaign" href="#" role="button" onclick="setView('omni-campaign');return false;">
+      <a class="nav-item" id="nav-omni-campaign" href="javascript:void(0)" role="button" onclick="setView('omni-campaign');return false;">
         <span class="nav-icon" aria-hidden="true">🚀</span><span>Omni-Campaign</span><div class="nav-dot"></div>
       </a>
 
       <!-- System -->
       <div class="nav-divider" role="separator"></div>
       <div class="nav-label">System</div>
-      <a class="nav-item" id="nav-terminal" href="#" role="button" onclick="setView('terminal');return false;">
+      <a class="nav-item" id="nav-terminal" href="javascript:void(0)" role="button" onclick="setView('terminal');return false;">
         <span class="nav-icon" aria-hidden="true">📊</span><span>Terminal</span><div class="nav-dot"></div>
       </a>
     </nav>
@@ -260,24 +266,92 @@
           </div>
         </div>
 
+        <!-- Quick Action Presets -->
+        <div class="sonic-presets-wrap" style="margin-top: 16px;">
+          <div class="preset-header">
+            <div class="quality-label" style="margin-bottom:0; color:var(--acc);">✨ Quick Action Presets</div>
+            <span id="sonic-preset-badge" class="quality-note" style="margin-top:0;">Active: YouTube (Natural)</span>
+          </div>
+
+          <!-- Video Presets Grid -->
+          <div class="preset-cards-grid" id="sonic-presets-video" style="display:none;">
+            <button type="button" class="preset-card" data-preset="video_shorts" onclick="SonicUI.selectPreset('video_shorts')">
+              <div class="preset-icon">⚡</div>
+              <div class="preset-content">
+                <div class="preset-title">Shorts / Reels</div>
+                <div class="preset-desc">Aggressive cuts • 100ms buffer</div>
+              </div>
+            </button>
+            <button type="button" class="preset-card active" data-preset="video_yt" onclick="SonicUI.selectPreset('video_yt')">
+              <div class="preset-icon">🎬</div>
+              <div class="preset-content">
+                <div class="preset-title">YouTube Natural</div>
+                <div class="preset-desc">Smooth pacing • 150ms buffer</div>
+              </div>
+            </button>
+            <button type="button" class="preset-card" data-preset="video_corp" onclick="SonicUI.selectPreset('video_corp')">
+              <div class="preset-icon">🏢</div>
+              <div class="preset-content">
+                <div class="preset-title">Corporate Safe</div>
+                <div class="preset-desc">Conservative • 250ms buffer</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- Audio Presets Grid -->
+          <div class="preset-cards-grid" id="sonic-presets-audio" style="display:grid;">
+            <button type="button" class="preset-card" data-preset="audio_podcast" onclick="SonicUI.selectPreset('audio_podcast')">
+              <div class="preset-icon">🎙️</div>
+              <div class="preset-content">
+                <div class="preset-title">Podcast Fast</div>
+                <div class="preset-desc">Crisp • Cuts long pauses</div>
+              </div>
+            </button>
+            <button type="button" class="preset-card active" data-preset="audio_vo" onclick="SonicUI.selectPreset('audio_vo')">
+              <div class="preset-icon">🎧</div>
+              <div class="preset-content">
+                <div class="preset-title">Voiceover Natural</div>
+                <div class="preset-desc">Human speech pacing</div>
+              </div>
+            </button>
+            <button type="button" class="preset-card" data-preset="audio_breath" onclick="SonicUI.selectPreset('audio_breath')">
+              <div class="preset-icon">🌬️</div>
+              <div class="preset-content">
+                <div class="preset-title">Breath Removal</div>
+                <div class="preset-desc">Targets subtle breath gaps</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <!-- Silence Controls (shown when silence pill active) -->
-        <div id="sonic-silence-controls" style="display:block; margin-top: 12px;">
-          <div class="controls-row controls-row--3">
+        <div id="sonic-silence-controls" style="display:block; margin-top: 16px;">
+          <div class="controls-row" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
+            
             <div class="ctrl-block">
-              <div class="ctrl-label"><span>Silence Threshold (dB)</span><span id="sonic-sil-thresh-val">−35 dB</span></div>
-              <input type="range" class="sonic-slider" id="sonic-sil-thresh" min="-60" max="-20" step="1" value="-35"
+              <div class="ctrl-label"><span>Sensitivity (Silence Threshold)</span><span id="sonic-sil-thresh-val">−35 dB</span></div>
+              <input type="range" class="sonic-slider" id="sonic-sil-thresh" min="-50" max="-15" step="1" value="-35"
                      oninput="SonicUI.updateSilThreshold(this.value)">
             </div>
+
             <div class="ctrl-block">
-              <div class="ctrl-label"><span>Max Silence (s)</span><span id="sonic-sil-dur-val">0.4 s</span></div>
-              <input type="range" class="sonic-slider" id="sonic-sil-dur" min="0.1" max="2.0" step="0.1" value="0.4"
+              <div class="ctrl-label"><span>Min Silence Duration</span><span id="sonic-sil-dur-val">0.5 s</span></div>
+              <input type="range" class="sonic-slider" id="sonic-sil-dur" min="0.2" max="2.0" step="0.1" value="0.5"
                      oninput="SonicUI.updateSilDuration(this.value)">
             </div>
+
             <div class="ctrl-block">
-              <div class="ctrl-label"><span>Crossfade / Padding (ms)</span><span id="sonic-sil-pad-val">50 ms</span></div>
-              <input type="range" class="sonic-slider" id="sonic-sil-pad" min="0" max="1000" step="5" value="50"
+              <div class="ctrl-label"><span>Word Safety Buffer (Padding)</span><span id="sonic-sil-pad-val">150 ms</span></div>
+              <input type="range" class="sonic-slider" id="sonic-sil-pad" min="50" max="300" step="10" value="150"
                      oninput="SonicUI.updateSilCrossfade(this.value)">
             </div>
+
+            <div class="ctrl-block">
+              <div class="ctrl-label"><span>Outro Protection (Safe Zone)</span><span id="sonic-outro-val">3.0 s</span></div>
+              <input type="range" class="sonic-slider" id="sonic-outro-sec" min="0.0" max="10.0" step="0.5" value="3.0"
+                     oninput="SonicUI.updateOutroSec(this.value)">
+            </div>
+
           </div>
         </div>
 
@@ -353,160 +427,515 @@
       </div>
     </section>
 
-    <!-- ────────────────────── SMART UNIVERSAL DOWNLOADER ────────────────── -->
-    <section class="view" id="view-fetcher" aria-label="Smart Universal Video Downloader">
-      <div class="frost-card" style="max-width: 860px; margin: 0 auto;">
-        <div class="section-tag">Smart Universal Downloader — yt-dlp Engine</div>
-        <h1 class="section-title">Media Fetcher</h1>
-        <p class="section-sub">Paste any video URL — thumbnail renders instantly with smart quality options, embed cover &amp; trim controls.</p>
+    <!-- ────────────────────── NEURAL VOICE STUDIO (VOICESTUDIO HEADLESS) ── -->
+    <section class="view" id="view-neural-voice" aria-label="Neural Voice Studio">
+      <div class="frost-card neural-voice-card" style="max-width: 960px; margin: 0 auto;">
+        
+        <!-- Header -->
+        <div class="converter-header">
+          <div>
+            <div class="section-tag">Zero-Shot Cloning &amp; AI Voice Design — OmniVoice Engine</div>
+            <h1 class="section-title">Neural Voice Studio</h1>
+          </div>
+          <div class="converter-badge-pro"><span class="pulse-dot"></span> Neural Diffusion Audio</div>
+        </div>
 
-        <!-- [1] URL Input Row -->
-        <div class="fetcher-url-row">
-          <input
-            type="url"
-            id="media-url"
-            class="url-input"
-            placeholder="Paste link (YouTube, TikTok, Instagram, FB, Pinterest...)"
-            autocomplete="off"
-            spellcheck="false"
-          >
-          <button class="btn-glass btn-paste" id="btn-auto-paste" title="Paste from clipboard">
-            📋 Paste
+        <p class="converter-sub">Enterprise-grade neural speech synthesis, voice cloning from reference audio, and custom voice design. Runs locally on CUDA GPU or CPU with broadcast-ready mastering.</p>
+
+        <!-- Studio Mode Switcher Tabs -->
+        <div class="nv-mode-tabs" role="tablist">
+          <button class="nv-mode-btn active" id="nv-tab-design" role="tab" aria-selected="true" onclick="NeuralVoiceUI.setMode('design')">
+            <span class="tab-icon">✨</span>
+            <div class="tab-meta">
+              <span class="tab-title">Neural Voice Design</span>
+              <span class="tab-sub">Prompt &amp; Character Presets</span>
+            </div>
+          </button>
+          <button class="nv-mode-btn" id="nv-tab-clone" role="tab" aria-selected="false" onclick="NeuralVoiceUI.setMode('clone')">
+            <span class="tab-icon">🧬</span>
+            <div class="tab-meta">
+              <span class="tab-title">Zero-Shot Voice Clone</span>
+              <span class="tab-sub">Clone from Audio Sample</span>
+            </div>
           </button>
         </div>
 
-        <!-- Loading Spinner -->
-        <div id="fetcher-loader">
-          <div class="cyber-spinner"></div>
-          <p>Resolving media metadata...</p>
-        </div>
-
-        <!-- Error Box -->
-        <div id="fetcher-error-box">
-          <div class="fetcher-error-inner">
-            <span id="fetcher-error-msg">[ERROR] Failed to fetch stream metadata. Please verify the URL.</span>
-            <button class="btn-glass btn-thumb" id="fetcher-btn-retry">↺ Retry</button>
+        <!-- Main Script Input Area -->
+        <div class="nv-script-box mt-md">
+          <div class="script-header-row">
+            <label class="ctrl-label" for="nv-script-text">
+              <span>Speech Script / Dialogue Text</span>
+            </label>
+            <div class="script-tools">
+              <select id="nv-language" class="converter-select nv-lang-select" title="Target Language">
+                <option value="Auto" selected>🌐 Auto Detect Language</option>
+                <option value="ar">🇸🇦 Arabic (Gulf / Modern Standard)</option>
+                <option value="en">🇬🇧/🇺🇸 English</option>
+                <option value="fr">🇫🇷 French</option>
+                <option value="de">🇩🇪 German</option>
+                <option value="es">🇪🇸 Spanish</option>
+                <option value="zh">🇨🇳 Chinese</option>
+                <option value="ja">🇯🇵 Japanese</option>
+              </select>
+              <button class="btn-glass btn-sm" type="button" onclick="NeuralVoiceUI.loadSampleScript()">📜 Sample Script</button>
+            </div>
+          </div>
+          <textarea
+            id="nv-script-text"
+            class="nv-script-textarea"
+            placeholder="Type or paste the text you want the neural voice to speak with natural cadence, pauses, and emotion..."
+            rows="4"
+            oninput="NeuralVoiceUI.onScriptInput(this.value)"
+          ></textarea>
+          <div class="script-footer-row">
+            <span class="char-count" id="nv-char-count">0 characters · ~0 words</span>
+            <span class="script-hint">Supports punctuation-based natural pacing</span>
           </div>
         </div>
 
-        <!-- [2] Media Card — Thumbnail + Meta + Cover DL -->
-        <div id="media-card">
+        <!-- TAB CONTENT 1: VOICE DESIGN (Prompts & Presets) -->
+        <div id="nv-panel-design" class="nv-panel-content">
+          <div class="pro-panel-header" style="margin-top:16px;">
+            <div class="pro-panel-title">🎭 Character &amp; Voice Style Presets</div>
+            <div class="pro-panel-hint">Select a curated acoustic persona or enter custom style instructions</div>
+          </div>
 
-          <!-- Thumbnail Block -->
-          <div class="fetcher-thumb-block">
-            <div class="fetcher-thumb-wrap">
-              <img id="thumb-img" class="thumb-img" src="" alt="Media thumbnail">
-            </div>
-            <div class="fetcher-thumb-meta">
-              <div class="fetcher-thumb-label">Resolved Media <span id="media-platform-badge" style="margin-left: 6px; font-size: 10px; color: var(--acc); background: rgba(0, 242, 254, 0.1); padding: 2px 8px; border-radius: 12px; border: 1px solid var(--border-hi);"></span></div>
-              <div id="media-title">Loading title...</div>
-              <div class="fetcher-meta-chips">
-                <div class="meta-chip">Duration: <span id="dur-val">—</span></div>
-                <div class="meta-chip">Est. Size: <span id="dur-size">—</span></div>
+          <!-- Preset Chips Grid -->
+          <div class="nv-presets-grid" id="nv-presets-grid">
+            <!-- Dynamically populated or rendered -->
+            <button type="button" class="preset-chip active" data-id="saudi_warm" onclick="NeuralVoiceUI.selectPreset('saudi_warm')">
+              <span class="chip-flag">🇸🇦</span>
+              <div class="chip-info">
+                <span class="chip-name">Saudi Warm Pro</span>
+                <span class="chip-tag">Gulf Broadcaster</span>
               </div>
-              <!-- Direct Cover Download -->
-              <button class="btn-glass btn-download" id="btn-cover-dl">
-                🖼️ Download Cover (Max Res)
-              </button>
+            </button>
+            <button type="button" class="preset-chip" data-id="saudi_female_energetic" onclick="NeuralVoiceUI.selectPreset('saudi_female_energetic')">
+              <span class="chip-flag">🇸🇦</span>
+              <div class="chip-info">
+                <span class="chip-name">Saudi Dynamic</span>
+                <span class="chip-tag">Engaging Commercial</span>
+              </div>
+            </button>
+            <button type="button" class="preset-chip" data-id="british_documentary" onclick="NeuralVoiceUI.selectPreset('british_documentary')">
+              <span class="chip-flag">🇬🇧</span>
+              <div class="chip-info">
+                <span class="chip-name">British Master</span>
+                <span class="chip-tag">Documentary Baritone</span>
+              </div>
+            </button>
+            <button type="button" class="preset-chip" data-id="us_podcast_host" onclick="NeuralVoiceUI.selectPreset('us_podcast_host')">
+              <span class="chip-flag">🇺🇸</span>
+              <div class="chip-info">
+                <span class="chip-name">US Podcast Host</span>
+                <span class="chip-tag">Warm &amp; Expressive</span>
+              </div>
+            </button>
+            <button type="button" class="preset-chip" data-id="movie_trailer" onclick="NeuralVoiceUI.selectPreset('movie_trailer')">
+              <span class="chip-flag">🎬</span>
+              <div class="chip-info">
+                <span class="chip-name">Movie Trailer</span>
+                <span class="chip-tag">Deep Cinematic</span>
+              </div>
+            </button>
+            <button type="button" class="preset-chip" data-id="calm_meditation" onclick="NeuralVoiceUI.selectPreset('calm_meditation')">
+              <span class="chip-flag">🧘</span>
+              <div class="chip-info">
+                <span class="chip-name">Zen Meditation</span>
+                <span class="chip-tag">Tranquil Breath</span>
+              </div>
+            </button>
+          </div>
+
+          <!-- Custom Instruction Input -->
+          <div class="ctrl-block mt-sm">
+            <div class="ctrl-label">
+              <span>Voice Prompt / Acoustic Instruction</span>
+              <span class="badge-cyber" id="nv-preset-badge">Saudi Warm Pro</span>
+            </div>
+            <input
+              type="text"
+              id="nv-instruct-input"
+              class="interceptor-input"
+              placeholder="e.g., Warm, confident Gulf Arabic male voice with professional broadcaster pacing and natural resonance"
+              value="Warm, confident Gulf Arabic male voice with professional broadcaster pacing and natural resonance"
+            >
+          </div>
+        </div>
+
+        <!-- TAB CONTENT 2: VOICE CLONING (Reference Audio) -->
+        <div id="nv-panel-clone" class="nv-panel-content hidden">
+          <div class="pro-panel-header" style="margin-top:16px;">
+            <div class="pro-panel-title">🧬 Reference Voice Sample</div>
+            <div class="pro-panel-hint">Upload a 3–15 second clean speech recording to clone timbre and resonance</div>
+          </div>
+
+          <!-- Dropzone -->
+          <div class="drop-zone nv-ref-dropzone" id="nv-ref-dropzone" role="button" tabindex="0">
+            <input type="file" id="nv-ref-input" accept="audio/*" style="display:none;" onchange="NeuralVoiceUI.onRefAudioSelected(this.files[0])">
+            <div class="drop-icon" id="nv-ref-icon">🎙️</div>
+            <div class="drop-title" id="nv-ref-title">Drop Reference Voice Sample Here</div>
+            <div class="drop-sub">Supported: WAV, MP3, M4A, OGG, FLAC (Clean speech without background music works best)</div>
+            <div class="drop-action-row" style="margin-top:10px;">
+              <button class="btn-glass btn-sm" type="button" id="nv-ref-browse-btn" onclick="document.getElementById('nv-ref-input').click()">📁 Select Audio File</button>
+              <button class="btn-glass btn-sm" type="button" id="nv-ref-clear-btn" style="display:none;" onclick="NeuralVoiceUI.clearRefAudio()">✕ Remove</button>
             </div>
           </div>
 
-          <div class="fetcher-divider"></div>
+          <!-- Staged Audio Preview -->
+          <div id="nv-ref-preview-box" class="nv-ref-preview-box hidden mt-sm">
+            <div class="ref-meta-row">
+              <span class="ref-filename" id="nv-ref-filename">sample.wav</span>
+              <audio id="nv-ref-audio-player" controls style="height:32px; max-width:240px;"></audio>
+            </div>
+          </div>
 
-          <!-- [3] Options Grid — 3 columns: Formats | Quality | Trim -->
-          <div class="fetcher-options-grid">
+          <!-- Optional Reference Transcript for Alignment -->
+          <div class="ctrl-block mt-sm">
+            <div class="ctrl-label">
+              <span>Reference Audio Transcript (Optional — Improves Cloning Fidelity)</span>
+            </div>
+            <input
+              type="text"
+              id="nv-ref-text-input"
+              class="interceptor-input"
+              placeholder="Exact words spoken in the reference audio sample (leave empty for auto-transcription)"
+            >
+          </div>
+        </div>
 
-            <!-- Column 1: Formats -->
-            <div class="fetcher-opt-panel" id="fetcher-video-actions">
-              <div class="fetcher-opt-title">📹 Video Formats</div>
-              <div class="smart-btn-grid" id="smart-video-grid">
-                <!-- Injected by JS -->
+        <!-- Precision Acoustic Parameters Accordion / Grid -->
+        <div class="nv-params-section mt-md">
+          <div class="nv-params-header">
+            <span>⚙️ Precision Synthesis &amp; Mastering Parameters</span>
+          </div>
+
+          <div class="pro-grid-2col mt-sm">
+            <!-- Speed Slider -->
+            <div class="ctrl-block">
+              <div class="ctrl-label">
+                <span>Speech Rate (Speed)</span>
+                <span class="badge-cyber" id="nv-speed-val">1.00x</span>
+              </div>
+              <input type="range" class="sonic-slider" id="nv-speed" min="0.5" max="1.8" step="0.05" value="1.0" oninput="NeuralVoiceUI.updateSpeedVal(this.value)">
+              <div class="slider-ticks">
+                <span>0.5x (Slow)</span>
+                <span>1.0x (Natural)</span>
+                <span>1.8x (Fast)</span>
               </div>
             </div>
 
-            <!-- Column 2: Audio -->
-            <div class="fetcher-opt-panel" id="fetcher-audio-actions">
-              <div class="fetcher-opt-title">🎧 Audio Format</div>
-              <div class="smart-btn-grid" id="smart-audio-grid">
-                <!-- Injected by JS -->
+            <!-- Diffusion Steps Slider -->
+            <div class="ctrl-block">
+              <div class="ctrl-label">
+                <span>Diffusion Sampling Steps</span>
+                <span class="badge-cyber" id="nv-steps-val">16 Steps (Optimal)</span>
+              </div>
+              <input type="range" class="sonic-slider" id="nv-steps" min="10" max="32" step="2" value="16" oninput="NeuralVoiceUI.updateStepsVal(this.value)">
+              <div class="slider-ticks">
+                <span>10 (Fast)</span>
+                <span>16 (Balanced)</span>
+                <span>32 (Studio Master)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pro-grid-2col mt-sm">
+            <!-- Guidance Scale -->
+            <div class="ctrl-block">
+              <div class="ctrl-label">
+                <span>Guidance Scale (CFG Intensity)</span>
+                <span class="badge-cyber" id="nv-guidance-val">2.0</span>
+              </div>
+              <input type="range" class="sonic-slider" id="nv-guidance" min="1.0" max="4.5" step="0.1" value="2.0" oninput="NeuralVoiceUI.updateGuidanceVal(this.value)">
+              <div class="slider-ticks">
+                <span>1.0 (Subtle)</span>
+                <span>2.0 (Recommended)</span>
+                <span>4.5 (Authoritative)</span>
               </div>
             </div>
 
-            <!-- Column 3: Trim / Crop -->
-            <div class="fetcher-opt-panel">
-              <div class="crop-section">
-                <div class="crop-label">✂️ Segment Trim</div>
-                <div class="crop-fields">
-                  <div class="crop-field-row">
-                    <span class="crop-unit-label">Start</span>
-                    <input type="text" id="crop-start" class="time-input" placeholder="00:00">
+            <!-- DSP Mastering Preset -->
+            <div class="ctrl-block">
+              <label class="ctrl-label" for="nv-dsp-preset"><span>Acoustic Mastering Pipeline</span></label>
+              <select id="nv-dsp-preset" class="converter-select">
+                <option value="broadcast" selected>Broadcast Master (Warm Saturation &amp; -2dBFS)</option>
+                <option value="podcast">Podcast Presence (Clear Mids &amp; Micro-Dyn)</option>
+                <option value="crisp">Crisp Air (High-Frequency Shimmer)</option>
+                <option value="raw">Raw Acoustic (Unmastered Diffusion Output)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action Button -->
+        <div class="btn-row mt-md">
+          <button class="btn-neon glow-btn" id="nv-generate-btn" onclick="NeuralVoiceUI.startGeneration()" style="flex:1; padding:16px 28px; font-size:15px;">
+            🎙️ SYNTHESIZE NEURAL SPEECH ⚡
+          </button>
+        </div>
+
+        <!-- SSE Progress Stream Bar -->
+        <div class="prog-wrap fetcher-prog-wrap" id="nv-prog" style="display:none; margin-top:20px;">
+          <div class="prog-head">
+            <span id="nv-stage" class="stage-label">Initializing Neural Engine…</span>
+            <span id="nv-pct" class="pct-badge">0%</span>
+          </div>
+          <div class="rail"><div class="fill" id="nv-fill" style="width:0%;"></div></div>
+          <div class="stream-stats-bar">
+            <span id="nv-status-text" class="status-text">Allocating VRAM and loading neural weights…</span>
+          </div>
+        </div>
+
+        <!-- Generated Result & Waveform Player Showcase -->
+        <div id="nv-result-card" style="display:none; margin-top:24px;">
+          <div class="sonic-player-frost" style="margin-top:0;">
+            <div class="result-header-row" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+              <div class="result-title-badge">
+                <span class="pulse-dot"></span> SYNTHESIZED MASTER AUDIO READY
+              </div>
+              <div class="result-meta-tags">
+                <span class="badge-cyber" id="nv-res-dur">0.0s</span>
+                <span class="badge-cyber" id="nv-res-dev">GPU (CUDA)</span>
+              </div>
+            </div>
+
+            <!-- Custom Interactive Player -->
+            <div class="player-vol-row">
+              <div class="audio-player">
+                <button class="audio-ctrl" id="nv-play-btn" onclick="NeuralVoiceUI.togglePlay()">▶</button>
+                <div class="audio-info">
+                  <div class="audio-label" id="nv-audio-label">Neural Speech Output (.wav)</div>
+                  <div class="audio-seek-wrap">
+                    <div class="rail seek-rail" id="nv-seek-rail" style="cursor:pointer; position:relative; height:8px;" onclick="NeuralVoiceUI.onSeek(event)">
+                      <div class="fill" id="nv-seek-fill" style="width:0%; pointer-events:none;"></div>
+                      <div class="seek-thumb" id="nv-seek-thumb" style="left:0%;"></div>
+                    </div>
                   </div>
-                  <div class="crop-field-row">
-                    <span class="crop-unit-label">End</span>
-                    <input type="text" id="crop-end" class="time-input" placeholder="00:00">
-                  </div>
-                  <button class="btn-clear-trim" id="btn-clear-trim">✕ Clear</button>
+                </div>
+                <div class="audio-time" id="nv-audio-time">00:00 / 00:00</div>
+              </div>
+
+              <div class="vol-inline">
+                <div class="vol-icon" aria-hidden="true">🔊</div>
+                <div class="vol-slider-wrap">
+                  <div class="ctrl-label" style="margin-bottom:6px"><span>Volume</span><span id="nv-vol-val">100%</span></div>
+                  <input type="range" id="nv-audio-vol" min="0" max="100" value="100" oninput="NeuralVoiceUI.setVolume(this.value)">
                 </div>
               </div>
             </div>
 
-          </div><!-- /.fetcher-options-grid -->
+            <!-- Action Buttons -->
+            <div class="btn-row" style="margin-top:16px;">
+              <a class="btn-neon btn-download" id="nv-download-btn" href="#" download style="flex:1; padding:14px 20px; font-size:14px; text-align:center;">
+                💾 Download Master WAV
+              </a>
+              <button class="btn-glass" type="button" onclick="NeuralVoiceUI.resetStudio()">
+                ↺ Synthesize Another
+              </button>
+            </div>
+          </div>
+        </div>
 
-          <div class="fetcher-divider"></div>
+      </div>
+    </section>
 
-          <!-- [4] Toggles Row -->
-          <div class="fetcher-toggles">
+    <!-- ────────────────────── FUTURISTIC MEDIA FETCHER & STREAM INTERCEPTOR ── -->
+    <!-- ────────────────────── FUTURISTIC MEDIA FETCHER & STREAM INTERCEPTOR ── -->
+    <section class="view" id="view-fetcher" aria-label="Smart Universal Video Downloader">
+      <div class="frost-card fetcher-studio-card">
+        <!-- Compact Header -->
+        <div class="fetcher-compact-header">
+          <div class="fetcher-header-left">
+            <div class="section-tag">Universal Stream Interceptor — yt-dlp &amp; FFmpeg Pro</div>
+            <h1 class="section-title">Media Downloader</h1>
+          </div>
+          <div class="converter-badge-pro"><span class="pulse-dot"></span> Honest Stream Engine</div>
+        </div>
 
-            <!-- Playlist (hidden by default) -->
-            <div id="playlist-controls" class="toggle-container hidden">
-              <span class="toggle-label">📚 Download Entire Playlist (ZIP)</span>
-              <label class="cyber-switch">
-                <input type="checkbox" id="dl-playlist">
-                <span class="switch-slider"></span>
-              </label>
+        <!-- [1] Compact URL Interceptor Bar -->
+        <div class="fetcher-interceptor-bar">
+          <div class="interceptor-input-wrap">
+            <span class="interceptor-icon">📡</span>
+            <input
+              type="url"
+              id="media-url"
+              class="interceptor-input"
+              placeholder="Paste media link (YouTube, TikTok, Instagram, Twitter/X, Facebook, Twitch, Vimeo, Soundcloud...)"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button type="button" class="btn-glass btn-paste-mini" id="btn-auto-paste" title="Paste from clipboard">
+              📋 Paste
+            </button>
+          </div>
+          <button type="button" class="btn-neon glow-btn" id="btn-analyze-stream" onclick="MediaFetcherUI.analyzeUrl()">
+            ⚡ ANALYZE STREAM
+          </button>
+        </div>
+
+        <!-- Platform Support Tags -->
+        <div class="platform-support-row">
+          <span class="plat-tag">YouTube 4K</span>
+          <span class="plat-tag">TikTok No-WM</span>
+          <span class="plat-tag">Instagram Reels</span>
+          <span class="plat-tag">X / Twitter</span>
+          <span class="plat-tag">Facebook HD</span>
+          <span class="plat-tag">Twitch Clips</span>
+          <span class="plat-tag">Vimeo Pro</span>
+          <span class="plat-tag">Soundcloud</span>
+        </div>
+
+        <!-- [2] Cyber Radar Loader (Analyzing State) -->
+        <div id="fetcher-loader" class="cyber-radar-box" style="display:none;">
+          <div class="radar-scan-circle">
+            <div class="radar-scanner"></div>
+          </div>
+          <div class="radar-status-text">INTERCEPTING STREAM MANIFEST...</div>
+          <div class="radar-status-sub">Resolving physical format matrix, codecs, and verified bitrates</div>
+        </div>
+
+        <!-- [3] Error Banner -->
+        <div id="fetcher-error-box" class="fetcher-error-banner" style="display:none;">
+          <div class="fetcher-error-inner">
+            <span class="fetcher-err-icon">⚠️</span>
+            <span id="fetcher-error-msg">[ERROR] Stream resolution failed. Please verify the URL.</span>
+            <button type="button" class="btn-glass btn-sm" id="fetcher-btn-retry" onclick="MediaFetcherUI.analyzeUrl()">↺ Retry</button>
+          </div>
+        </div>
+
+        <!-- [4] Stream Metadata & Verified Quality Matrix Hub -->
+        <div id="media-card" class="stream-matrix-hub" style="display:none;">
+
+          <!-- High-Res Media Header Card (Compact Cyber-Glass) -->
+          <div class="media-meta-banner">
+            <div class="media-thumb-preview">
+              <img id="thumb-img" class="stream-thumb-img" src="" alt="Media thumbnail">
+              <div class="thumb-duration-pill" id="dur-val">00:00</div>
             </div>
 
-            <!-- Embed Cover -->
-            <div class="toggle-container">
-              <span class="toggle-label">🖼️ Embed Cover into File</span>
-              <label class="cyber-switch">
-                <input type="checkbox" id="embed-thumb" checked>
-                <span class="switch-slider"></span>
-              </label>
+            <div class="media-details-column">
+              <div class="media-platform-row">
+                <span id="media-platform-badge" class="plat-badge-pill">🌐 Media Stream</span>
+                <span id="media-uploader" class="media-uploader-text">Channel / Creator</span>
+              </div>
+              <h2 id="media-title" class="stream-title-text">Loading title...</h2>
+              
+              <div class="media-stats-chips">
+                <div class="meta-chip"><span>Max Quality:</span> <strong id="stream-max-res">1080p FHD</strong></div>
+                <div class="meta-chip"><span>Est. Total Size:</span> <strong id="dur-size">—</strong></div>
+              </div>
+
+              <!-- Cover Download Button -->
+              <div class="meta-action-row">
+                <button type="button" class="btn-glass btn-sm" id="btn-cover-dl" onclick="MediaFetcherUI.downloadCoverArt()">
+                  🖼️ Download Cover Art (Max-Res)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mode Switcher: Video vs Audio Formats -->
+          <div class="fetcher-mode-switcher">
+            <button type="button" class="fetcher-mode-btn active" id="mode-btn-video" onclick="MediaFetcherUI.setQualityTab('video')">
+              <span>📹 Video Streams (MP4 / 4K / HD)</span>
+            </button>
+            <button type="button" class="fetcher-mode-btn" id="mode-btn-audio" onclick="MediaFetcherUI.setQualityTab('audio')">
+              <span>🎧 Audio Extraction (320k MP3 / WAV / FLAC)</span>
+            </button>
+          </div>
+
+          <!-- Dynamic Selectable Quality Cards Grid -->
+          <div class="quality-cards-section">
+            <div class="quality-section-label">
+              <span id="quality-grid-title">SELECT VERIFIED VIDEO STREAM</span>
+              <span class="verified-label">✓ Actual Stream Available</span>
             </div>
 
-            <!-- Audio Only -->
-            <div class="toggle-container">
-              <span class="toggle-label">🎵 Extract Audio Track Only</span>
-              <label class="cyber-switch">
-                <input type="checkbox" id="fetcher-audio-toggle">
-                <span class="switch-slider"></span>
-              </label>
+            <!-- Video Formats Grid (Injected by JS) -->
+            <div class="quality-cards-grid" id="video-quality-cards">
+              <!-- Dynamically populated with real quality cards -->
             </div>
 
-          </div><!-- /.fetcher-toggles -->
+            <!-- Audio Formats Grid (Injected by JS) -->
+            <div class="quality-cards-grid hidden" id="audio-quality-cards">
+              <!-- Dynamically populated with real audio cards -->
+            </div>
+          </div>
+
+          <!-- Advanced Trimming & Options -->
+          <div class="fetcher-advanced-box">
+            <div class="fetcher-adv-header">
+              <span>⚙️ Stream Parameters &amp; Trimming</span>
+            </div>
+            <div class="fetcher-adv-content">
+              <div class="fetcher-adv-row">
+                <!-- Segment Trim -->
+                <div class="col-trim">
+                  <span class="crop-label-tag">✂️ Segment Trim:</span>
+                  <input type="text" id="crop-start" class="time-input" placeholder="00:00 (Start)">
+                  <span class="trim-arrow">→</span>
+                  <input type="text" id="crop-end" class="time-input" placeholder="00:00 (End)">
+                  <button type="button" class="btn-clear-trim" onclick="MediaFetcherUI.clearTrim()" title="Clear Trim">✕</button>
+                </div>
+
+                <!-- Embed Thumbnail Switch -->
+                <div class="col-toggle">
+                  <span class="toggle-label-sm">🖼️ Embed Cover</span>
+                  <label class="cyber-switch">
+                    <input type="checkbox" id="embed-thumb" checked>
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+
+                <!-- Playlist Switch (shown if playlist detected) -->
+                <div id="playlist-controls" class="col-toggle hidden">
+                  <span class="toggle-label-sm">📚 Entire Playlist (ZIP)</span>
+                  <label class="cyber-switch">
+                    <input type="checkbox" id="dl-playlist">
+                    <span class="switch-slider"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Download Action Trigger -->
+          <div class="btn-row">
+            <button type="button" class="btn-neon glow-btn" id="btn-start-stream-dl" onclick="MediaFetcherUI.startStreamDownload()" style="flex:1; padding:14px 24px; font-size:14px;">
+              🚀 DOWNLOAD SELECTED STREAM
+            </button>
+          </div>
 
         </div><!-- /#media-card -->
 
-        <!-- [5] Download Progress -->
-        <div class="prog-wrap" id="fetcher-prog" style="display:none;">
+        <!-- [5] Real-Time Progress Stream Box -->
+        <div class="prog-wrap" id="fetcher-prog" style="display:none; margin-top:16px;">
           <div class="prog-head">
-            <span id="fetcher-stage" style="font-weight:600; color:var(--acc);">Initializing…</span>
-            <span id="fetcher-pct" style="color:var(--txt); font-weight:600;">0%</span>
+            <span id="fetcher-stage" style="font-weight:600; color:var(--acc);">Initializing stream download…</span>
+            <span id="fetcher-pct" style="color:var(--txt); font-weight:700; font-family:'Fira Code';">0%</span>
           </div>
-          <div class="rail"><div class="fill" id="fetcher-fill"></div></div>
-          <p id="fetcher-status-text" class="status-text"></p>
+          <div class="rail"><div class="fill" id="fetcher-fill" style="width:0%;"></div></div>
+          <div class="stream-stats-bar">
+            <span id="fetcher-status-text" class="status-text">Connecting to CDN stream…</span>
+            <span id="fetcher-speed-eta" class="speed-eta-text"></span>
+          </div>
         </div>
 
-        <!-- [6] Download Ready Card -->
-        <div id="fetcher-result-card">
+        <!-- [6] Download Ready Celebration Card -->
+        <div id="fetcher-result-card" style="display:none; margin-top:16px;">
           <div class="fetcher-result-inner">
             <div class="fetcher-result-emoji">🎉</div>
-            <div class="fetcher-result-title">DOWNLOAD READY</div>
-            <p id="fetcher-result-meta" style="font-size:13px; text-align:center; color:var(--txt-dim); word-break:break-all; width:100%; max-width:480px;"></p>
-            <button class="btn-neon btn-download" id="fetcher-download-btn" style="padding:14px 28px; width:100%; max-width:280px; font-size:13px;">
-              💾 Save File
-            </button>
+            <div class="fetcher-result-title">STREAM DOWNLOAD &amp; MERGE COMPLETE</div>
+            <p id="fetcher-result-meta" style="font-size:12px; text-align:center; color:var(--txt-dim); word-break:break-all; width:100%; max-width:480px; margin: 6px 0 14px;"></p>
+            <div class="result-btn-group" style="display:flex; gap:10px; justify-content:center; width:100%;">
+              <a class="btn-neon btn-download" id="fetcher-download-btn" href="#" download style="padding:12px 24px; font-size:12px;">
+                💾 Save Media File
+              </a>
+              <button class="btn-glass" type="button" onclick="MediaFetcherUI.resetFetcher()">
+                ↺ Fetch Another Stream
+              </button>
+            </div>
           </div>
         </div>
 
@@ -601,8 +1030,231 @@
       </div>
     </section>
 
+    <!-- ────────────────────── UNIVERSAL MEDIA CONVERTER & PROCESSOR ──────── -->
+    <section class="view" id="view-converter" aria-label="Universal Media Converter">
+      <div class="frost-card converter-studio-card">
+        <div class="converter-header">
+          <div>
+            <div class="section-tag">Hardware-Accelerated Studio Engine</div>
+            <h1 class="section-title">Universal Media Studio</h1>
+          </div>
+          <div class="converter-badge-pro"><span class="pulse-dot"></span> FFmpeg &amp; Pillow Pro</div>
+        </div>
+
+        <p class="converter-sub">Lossless, high-fidelity media manipulation &amp; hardware-accelerated transcoding for Video, Audio, and Images.</p>
+
+        <!-- Dropzone (Supports Single & Batch Files) -->
+        <div class="drop-zone converter-dropzone" id="converter-dropzone" role="button" tabindex="0">
+          <input type="file" id="converter-file-input" multiple style="display: none;">
+          <div class="drop-icon" id="converter-drop-icon">⚡</div>
+          <div class="drop-title" id="converter-drop-title">Drop Media Files Here (Single or Batch)</div>
+          <div class="drop-sub" id="converter-drop-sub">Auto-detects Video (MP4, MOV, MKV, WEBM), Audio (WAV, MP3, AAC, FLAC), and Images (PNG, JPG, WEBP, TIFF)</div>
+          <div class="drop-action-row" style="margin-top: 14px; display: flex; gap: 12px; justify-content: center;">
+            <button class="btn-glass" type="button" id="converter-browse-btn">📁 Browse Files</button>
+            <button class="btn-glass" type="button" id="converter-clear-staged-btn" style="display:none;">✕ Clear Selection</button>
+          </div>
+        </div>
+
+        <!-- Dynamic Media Configuration Stage (Hidden until files are staged) -->
+        <div id="converter-config-stage" class="converter-config-stage hidden" style="margin-top: 20px;">
+          <!-- Staged Files Summary Bar -->
+          <div class="converter-staged-bar">
+            <div class="staged-meta-left">
+              <span class="staged-icon" id="staged-type-icon">🎬</span>
+              <div>
+                <div class="staged-filename" id="staged-primary-name">filename.ext</div>
+                <div class="staged-filesize" id="staged-primary-size">0 KB</div>
+              </div>
+            </div>
+            <div class="staged-meta-right">
+              <span class="media-type-badge" id="staged-type-badge">VIDEO STUDIO</span>
+              <span class="batch-count-badge hidden" id="staged-batch-badge">+0 more files</span>
+            </div>
+          </div>
+
+          <!-- PRO PANEL 1: VIDEO PANEL (FFmpeg GPU/CPU) -->
+          <div id="panel-video-config" class="media-pro-panel hidden">
+            <div class="pro-panel-header">
+              <div class="pro-panel-title">📹 Video Transcoding &amp; Codec Settings</div>
+              <div class="pro-panel-hint">Hardware-accelerated rendering with frame-accurate quality control</div>
+            </div>
+
+            <div class="pro-grid-2col">
+              <div class="ctrl-block">
+                <label class="ctrl-label" for="video-target-format"><span>Target Container Format</span></label>
+                <select id="video-target-format" class="converter-select" onchange="MediaConverterUI.onVideoFormatChange()">
+                  <option value="mp4" selected>MP4 (Universal Streaming)</option>
+                  <option value="mov">MOV (QuickTime / Final Cut)</option>
+                  <option value="webm">WEBM (Modern Web VP9)</option>
+                  <option value="mkv">MKV (Matroska Master)</option>
+                </select>
+              </div>
+
+              <div class="ctrl-block">
+                <label class="ctrl-label" for="video-codec"><span>Video Codec Pipeline</span></label>
+                <select id="video-codec" class="converter-select" onchange="MediaConverterUI.onVideoCodecChange()">
+                  <option value="h264" selected>H.264 / AVC (Standard Compatibility)</option>
+                  <option value="hevc">H.265 / HEVC (High Efficiency)</option>
+                  <option value="prores">Apple ProRes 422 HQ (Post-Production Master)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- CRF Slider (Enabled for H.264 & HEVC, disabled for ProRes) -->
+            <div class="ctrl-block mt-sm" id="video-crf-block">
+              <div class="ctrl-label">
+                <span>Constant Rate Factor (CRF Quality)</span>
+                <span class="badge-cyber" id="video-crf-val">CRF 23 (Balanced Web)</span>
+              </div>
+              <input type="range" class="sonic-slider" id="video-crf" min="18" max="28" step="1" value="23" oninput="MediaConverterUI.updateCrfVal(this.value)">
+              <div class="slider-ticks">
+                <span>18 (Visually Lossless)</span>
+                <span>23 (Default)</span>
+                <span>28 (Web Optimized)</span>
+              </div>
+            </div>
+
+            <!-- Hardware Acceleration Toggle -->
+            <div class="gpu-accel-banner mt-sm">
+              <div class="gpu-accel-left">
+                <span class="gpu-icon">⚡</span>
+                <div>
+                  <div class="gpu-title">NVIDIA NVENC / CUDA Hardware Acceleration</div>
+                  <div class="gpu-sub">Offload frame encoding directly to GPU for 5x–10x faster export times</div>
+                </div>
+              </div>
+              <label class="cyber-switch">
+                <input type="checkbox" id="video-gpu-accel" checked>
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- PRO PANEL 2: AUDIO PANEL (FFmpeg High-Fidelity) -->
+          <div id="panel-audio-config" class="media-pro-panel hidden">
+            <div class="pro-panel-header">
+              <div class="pro-panel-title">🎧 Audio Mastering &amp; Transcoding Settings</div>
+              <div class="pro-panel-hint">Pure uncompressed PCM and high-bitrate acoustic masters</div>
+            </div>
+
+            <div class="pro-grid-2col">
+              <div class="ctrl-block">
+                <label class="ctrl-label" for="audio-target-format"><span>Target Audio Format</span></label>
+                <select id="audio-target-format" class="converter-select" onchange="MediaConverterUI.onAudioFormatChange()">
+                  <option value="wav" selected>WAV (Uncompressed PCM Lossless)</option>
+                  <option value="flac">FLAC (Free Lossless Audio Codec)</option>
+                  <option value="mp3">MP3 (MPEG Layer 3 Master)</option>
+                  <option value="aac">AAC (Advanced Audio Coding)</option>
+                </select>
+              </div>
+
+              <div class="ctrl-block">
+                <label class="ctrl-label" for="audio-sample-rate"><span>Sample Rate</span></label>
+                <select id="audio-sample-rate" class="converter-select">
+                  <option value="44100" selected>44,100 Hz (Standard Studio Master)</option>
+                  <option value="48000">48,000 Hz (Broadcast &amp; Film Standard)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Audio Bitrate (Disabled for Lossless WAV/FLAC) -->
+            <div class="ctrl-block mt-sm" id="audio-bitrate-block">
+              <div class="ctrl-label">
+                <span>Audio Bitrate</span>
+                <span class="badge-cyber" id="audio-bitrate-status">Lossless PCM (N/A)</span>
+              </div>
+              <select id="audio-bitrate" class="converter-select" disabled>
+                <option value="320" selected>320 kbps (Maximum Fidelity)</option>
+                <option value="192">192 kbps (High Quality Web)</option>
+                <option value="128">128 kbps (Compact Streaming)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- PRO PANEL 3: IMAGE PANEL (Pillow / ImageMagick) -->
+          <div id="panel-image-config" class="media-pro-panel hidden">
+            <div class="pro-panel-header">
+              <div class="pro-panel-title">🖼️ Image Processing &amp; Smart Resizing</div>
+              <div class="pro-panel-hint">High-precision raster transformation with lossless and lossy pipelines</div>
+            </div>
+
+            <div class="pro-grid-2col">
+              <div class="ctrl-block">
+                <label class="ctrl-label" for="image-target-format"><span>Target Image Format</span></label>
+                <select id="image-target-format" class="converter-select" onchange="MediaConverterUI.onImageFormatChange()">
+                  <option value="png" selected>PNG (Lossless with Alpha Channel)</option>
+                  <option value="jpg">JPG / JPEG (Standard Web)</option>
+                  <option value="webp">WEBP (Next-Gen High Efficiency)</option>
+                  <option value="tiff">TIFF (Uncompressed Print Master)</option>
+                </select>
+              </div>
+
+              <div class="ctrl-block" id="image-quality-block">
+                <div class="ctrl-label">
+                  <span>Compression Quality</span>
+                  <span class="badge-cyber" id="image-quality-val">Lossless (100%)</span>
+                </div>
+                <input type="range" class="sonic-slider" id="image-quality" min="1" max="100" step="1" value="95" disabled oninput="MediaConverterUI.updateImageQualityVal(this.value)">
+              </div>
+            </div>
+
+            <!-- Smart Resize Controls with Aspect Ratio Lock -->
+            <div class="resize-box mt-sm">
+              <div class="resize-title">📐 Smart Resampling (Lanczos Algorithm)</div>
+              <div class="resize-row">
+                <div class="resize-field">
+                  <span class="resize-label">Width (px)</span>
+                  <input type="number" id="resize-width" class="time-input" placeholder="Original" min="1" max="16000" oninput="MediaConverterUI.onDimensionInput('w')">
+                </div>
+                
+                <button type="button" class="aspect-lock-btn active" id="aspect-lock-btn" title="Maintain Aspect Ratio (Locked)" onclick="MediaConverterUI.toggleAspectLock()">
+                  <span id="aspect-lock-icon">🔒</span>
+                </button>
+
+                <div class="resize-field">
+                  <span class="resize-label">Height (px)</span>
+                  <input type="number" id="resize-height" class="time-input" placeholder="Original" min="1" max="16000" oninput="MediaConverterUI.onDimensionInput('h')">
+                </div>
+
+                <button type="button" class="btn-clear-trim" onclick="MediaConverterUI.resetDimensions()">✕ Reset</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Action Button -->
+          <div class="btn-row mt-md">
+            <button class="btn-neon glow-btn" id="converter-start-btn" onclick="MediaConverterUI.startProcessing()" style="flex: 1; padding: 16px 28px; font-size: 15px;">
+              🚀 START CONVERSION
+            </button>
+          </div>
+        </div>
+
+        <!-- BATCH QUEUE & REAL-TIME SSE PROGRESS SECTION -->
+        <div id="converter-queue-container" class="converter-queue-container hidden" style="margin-top: 24px;">
+          <div class="queue-header-row">
+            <div class="queue-title">
+              <span class="pulse-dot"></span> Processing Queue (<span id="queue-count">0</span>)
+            </div>
+            <div class="queue-actions">
+              <button class="btn-glass btn-sm" id="btn-dl-all-queue" onclick="MediaConverterUI.downloadAllCompleted()" style="display:none;">⬇ Download All</button>
+              <button class="btn-glass btn-sm" onclick="MediaConverterUI.resetStudio()">↺ New Conversion</button>
+            </div>
+          </div>
+
+          <div id="converter-queue-list" class="converter-queue-list">
+            <!-- Dynamically populated by MediaConverterUI with live SSE status bars -->
+          </div>
+        </div>
+
+      </div>
+    </section>
+
   </main>
 </div>
+
+<!-- ─── High-Performance Custom Cursor (GPU Accelerated & Non-Blocking) ──── -->
+<div id="cursor-dot"></div>
+<div id="cursor-ring"></div>
 
 <script src="./app.js"></script>
 </body>

@@ -1,17 +1,12 @@
-document.documentElement.style.setProperty("cursor", "auto", "important");
-document.body.style.setProperty("cursor", "auto", "important");
-
 /**
- * AetherFlow OS v5.0  |  app.js
- * Lead Software Engineer : Amr Mohamed Mahmoud
- * Team Leader           : Yousef Hegazy
- * Chief                 : Mustafa Fawzy
+ * AetherFlow OS  |  app.js
+ * Author & Developer: Amr Mohamed Mahmoud
  */
 
 'use strict';
 
 /* ─── Config ────────────────────────────────────────────────────────────────── */
-const CFG = { BASE: 'http://127.0.0.1:5000', POLL: 800, TDELAY: 32 };
+const CFG = { BASE: 'http://127.0.0.1:5000', POLL: 800, FALLBACK_POLL: 3000, TDELAY: 32 };
 
 /* ─── State ─────────────────────────────────────────────────────────────────── */
 const S = {
@@ -26,55 +21,190 @@ const S = {
 /* ─── DOM Helpers ───────────────────────────────────────────────────────────── */
 const $ = (id) => document.getElementById(id);
 
-// ==========================================
-// 🚨 EMERGENCY FAIL-SAFE CURSOR LOGIC
-// ==========================================
-document.addEventListener('DOMContentLoaded', () => {
-  try {
-    const dot = document.getElementById('cursor-dot');
-    const ring = document.getElementById('cursor-ring');
-    
-    if (!dot || !ring) {
-      console.warn("Cursor elements not found. Falling back safely.");
-      return;
+/* ═══════════════════════════════════════════════════════════════════════════════
+   1. GLOBAL NAVIGATION & HASH JUMP INTERCEPTOR (Fixes URL # Jump & Scroll Reset)
+═══════════════════════════════════════════════════════════════════════════════ */
+document.addEventListener('click', (e) => {
+  const anchor = e.target.closest('a');
+  if (anchor) {
+    const href = anchor.getAttribute('href');
+    // Prevent default jump for placeholder, hash, or empty anchor links
+    if (!href || href === '#' || href === '#/' || href === 'javascript:void(0)' || href === 'javascript:void(0);' || (href.startsWith('#') && !document.querySelector(href))) {
+      e.preventDefault();
+      return false;
     }
-
-    let mouseX = window.innerWidth / 2;
-    let mouseY = window.innerHeight / 2;
-    let ringX = mouseX;
-    let ringY = mouseY;
-
-    // Direct, ultra-fast positioning on mousemove to guarantee it never gets stuck at (0,0)
-    window.addEventListener('mousemove', (e) => {
-      mouseX = e.clientX;
-      mouseY = e.clientY;
-      
-      dot.style.left = mouseX + 'px';
-      dot.style.top = mouseY + 'px';
-    });
-
-    // Smooth rendering for the outer ring using GPU frames
-    function renderLoop() {
-      ringX += (mouseX - ringX) * 0.15;
-      ringY += (mouseY - ringY) * 0.15;
-      
-      ring.style.left = ringX + 'px';
-      ring.style.top = ringY + 'px';
-      
-      requestAnimationFrame(renderLoop);
-    }
-    requestAnimationFrame(renderLoop);
-
-    // Burst effect on click
-    window.addEventListener('click', () => {
-      ring.classList.add('bursting');
-      setTimeout(() => ring.classList.remove('bursting'), 400);
-    });
-
-  } catch (err) {
-    console.error("Cursor crash prevented:", err);
   }
-});
+}, { capture: true });
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   2. HIGH-PERFORMANCE CUSTOM CURSOR CONTROLLER (GPU-Accelerated & 0% CPU Idle)
+   - Viewport-relative tracking via clientX/clientY (immune to page scroll & layout shifts).
+   - Forced GPU hardware acceleration strictly using translate3d(x, y, 0).
+   - 0% CPU Idle auto-pause: cancelAnimationFrame when mouse converges/stationary.
+   - Non-blocking pointer-events: none !important hard-enforced in DOM & CSS.
+   - Full interactive hover states (buttons, links, inputs, .interactive-element, chips).
+═══════════════════════════════════════════════════════════════════════════════ */
+(() => {
+  try {
+    const isTouch = window.matchMedia && (window.matchMedia('(pointer: coarse)').matches || !window.matchMedia('(hover: hover)').matches);
+    const isReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (isTouch || isReduced) return;
+
+    let targetX = -100, targetY = -100;
+    let dotX = -100, dotY = -100;
+    let ringX = -100, ringY = -100;
+    let isVisible = false;
+    let isStationary = true;
+    let rafId = null;
+
+    function ensureCursorElements() {
+      let dot = document.getElementById('cursor-dot');
+      let ring = document.getElementById('cursor-ring') || document.getElementById('cursor-outline');
+
+      if (!dot) {
+        dot = document.createElement('div');
+        dot.id = 'cursor-dot';
+        document.body.appendChild(dot);
+      }
+      if (!ring) {
+        ring = document.createElement('div');
+        ring.id = 'cursor-ring';
+        document.body.appendChild(ring);
+      }
+
+      dot.style.setProperty('pointer-events', 'none', 'important');
+      ring.style.setProperty('pointer-events', 'none', 'important');
+      dot.style.setProperty('user-select', 'none', 'important');
+      ring.style.setProperty('user-select', 'none', 'important');
+      dot.style.setProperty('position', 'fixed', 'important');
+      ring.style.setProperty('position', 'fixed', 'important');
+
+      return { dot, ring };
+    }
+
+    function initCursor() {
+      const { dot, ring } = ensureCursorElements();
+
+      function scheduleRender() {
+        if (rafId !== null) return;
+        rafId = requestAnimationFrame(renderCursor);
+      }
+
+      function renderCursor() {
+        rafId = null;
+        if (!isVisible) return;
+
+        const dX = targetX - dotX;
+        const dY = targetY - dotY;
+        const rX = targetX - ringX;
+        const rY = targetY - ringY;
+
+        dotX += dX * 0.75;
+        dotY += dY * 0.75;
+        ringX += rX * 0.18;
+        ringY += rY * 0.18;
+
+        dot.style.transform = `translate3d(${dotX.toFixed(2)}px, ${dotY.toFixed(2)}px, 0)`;
+        ring.style.transform = `translate3d(${ringX.toFixed(2)}px, ${ringY.toFixed(2)}px, 0)`;
+
+        // Sleep RAF if elements have converged (0% CPU idle)
+        const delta = Math.abs(dX) + Math.abs(dY) + Math.abs(rX) + Math.abs(rY);
+        if (delta > 0.05) {
+          scheduleRender();
+        } else {
+          isStationary = true;
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+        }
+      }
+
+      // Viewport-relative mousemove tracking (Passive, zero layout calculation)
+      window.addEventListener('mousemove', (e) => {
+        targetX = e.clientX;
+        targetY = e.clientY;
+
+        if (!isVisible && (targetX > 0 || targetY > 0)) {
+          isVisible = true;
+          dotX = targetX;
+          dotY = targetY;
+          ringX = targetX;
+          ringY = targetY;
+          dot.classList.add('visible');
+          ring.classList.add('visible');
+        }
+
+        if (isStationary) {
+          isStationary = false;
+          scheduleRender();
+        }
+      }, { passive: true });
+
+      // Interactive hover selector
+      const interactiveSelector = `
+        button, a, select, textarea, [role="button"], [role="tab"], [role="menuitem"],
+        .nav-item, .pill, .drop-zone, .social-btn, .preset-chip, .quality-card,
+        .slider-wrap, .interactive-element, .cyber-switch, .btn-neon, .btn-glass,
+        input:not([type="hidden"])
+      `;
+
+      // Hover state detection with event delegation
+      document.addEventListener('mouseover', (e) => {
+        const target = e.target;
+        if (target && target.closest && target.closest(interactiveSelector)) {
+          ring.classList.add('hovered');
+          dot.classList.add('hovered');
+        }
+      }, { passive: true });
+
+      document.addEventListener('mouseout', (e) => {
+        const target = e.target;
+        if (target && target.closest && target.closest(interactiveSelector)) {
+          ring.classList.remove('hovered');
+          dot.classList.remove('hovered');
+        }
+      }, { passive: true });
+
+      // Click burst effect
+      window.addEventListener('mousedown', () => {
+        ring.classList.remove('bursting');
+        requestAnimationFrame(() => {
+          if (ring) ring.classList.add('bursting');
+        });
+      }, { passive: true });
+
+      ring.addEventListener('animationend', () => {
+        ring.classList.remove('bursting');
+      });
+
+      // Window boundary safety
+      document.addEventListener('mouseleave', () => {
+        dot.classList.remove('visible');
+        ring.classList.remove('visible');
+        isVisible = false;
+      }, { passive: true });
+
+      document.addEventListener('mouseenter', () => {
+        if (targetX > 0 || targetY > 0) {
+          dot.classList.add('visible');
+          ring.classList.add('visible');
+          isVisible = true;
+          isStationary = false;
+          scheduleRender();
+        }
+      }, { passive: true });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initCursor);
+    } else {
+      initCursor();
+    }
+  } catch (err) {
+    console.warn('[AetherFlow] Custom cursor bypassed safely:', err);
+  }
+})();
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    2. TOAST NOTIFICATIONS
@@ -103,8 +233,9 @@ window.setView = (id) => {
   const view = $(`view-${id}`);
   if(view) view.classList.add('active');
   S.view = id;
-  if (id === 'terminal') bootTerminal();
-  if (id === 'fetcher')  initFetcherView();
+  if (id === 'terminal')  bootTerminal();
+  if (id === 'fetcher')   initFetcherView();
+  if (id === 'converter') initConverterView();
 };
 
 async function typeLine(box, text, cls = 'log-sys') {
@@ -207,26 +338,48 @@ window.onFile = (input, type) => {
   }
 };
 
-/* ── Clean Plate Canvas Logic ── */
+/* ── Clean Plate Canvas Logic (Touch-Safe & Leak-Free) ── */
 let cpCanvas, cpCtx, cpImg, isPainting = false;
+let cpLastX = 0, cpLastY = 0;
 
 function initCleanPlate(file) {
     cpImg = $('clean-plate-img');
     cpCanvas = $('clean-plate-canvas');
-    if(!cpCanvas || !cpImg) return;
+    if (!cpCanvas || !cpImg) return;
+    
+    // Hardware accelerated context and touch scroll prevention
     cpCtx = cpCanvas.getContext('2d', { willReadFrequently: true });
+    cpCanvas.style.touchAction = 'none';
+
+    // Revoke previous blob URL if exists
+    if (cpImg._blobUrl) {
+        URL.revokeObjectURL(cpImg._blobUrl);
+        cpImg._blobUrl = null;
+    }
 
     const url = URL.createObjectURL(file);
+    cpImg._blobUrl = url;
+
     cpImg.onload = () => {
+        // Immediate memory reclamation once decoded into image buffer
+        URL.revokeObjectURL(url);
+        if (cpImg._blobUrl === url) cpImg._blobUrl = null;
+
         cpCanvas.width = cpImg.naturalWidth;
         cpCanvas.height = cpImg.naturalHeight;
+        cpCanvas.style.touchAction = 'none';
+
         cpCtx.lineCap = 'round';
         cpCtx.lineJoin = 'round';
         cpCtx.fillStyle = 'rgba(0,0,0,0)';
-        cpCtx.fillRect(0,0,cpCanvas.width, cpCanvas.height);
-        $('clean-plate-editor').style.display = 'block';
-        $('clean-plate-drop').style.display = 'none';
-        $('run-clean-plate').disabled = false;
+        cpCtx.fillRect(0, 0, cpCanvas.width, cpCanvas.height);
+
+        const ed = $('clean-plate-editor');
+        const dr = $('clean-plate-drop');
+        const runBtn = $('run-clean-plate');
+        if (ed) ed.style.display = 'block';
+        if (dr) dr.style.display = 'none';
+        if (runBtn) runBtn.disabled = false;
 
         let changeBtn = $('cp-change-btn');
         if (!changeBtn) {
@@ -243,7 +396,7 @@ function initCleanPlate(file) {
         const brushSizeInput = $('brush-size');
         const updateBrushCursor = () => {
             const size = parseInt(brushSizeInput ? brushSizeInput.value : 30, 10);
-            const r = Math.max(1, size/2);
+            const r = Math.max(1, size / 2);
             const svgSize = size + 4;
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgSize}" height="${svgSize}" viewBox="0 0 ${svgSize} ${svgSize}"><circle cx="${svgSize/2}" cy="${svgSize/2}" r="${r}" fill="rgba(255, 71, 87, 0.3)" stroke="rgba(255, 71, 87, 0.9)" stroke-width="2"/></svg>`;
             const encoded = "data:image/svg+xml;base64," + btoa(svg);
@@ -252,62 +405,132 @@ function initCleanPlate(file) {
         if (brushSizeInput) brushSizeInput.addEventListener('input', updateBrushCursor);
         updateBrushCursor();
     };
+
+    cpImg.onerror = () => {
+        URL.revokeObjectURL(url);
+        if (cpImg._blobUrl === url) cpImg._blobUrl = null;
+        notify('Failed to load image for Clean-Plate editor', 'error');
+    };
+
     cpImg.src = url;
 }
 
-window.clearMask = () => { if(cpCtx) cpCtx.clearRect(0,0,cpCanvas.width, cpCanvas.height); };
+window.clearMask = () => {
+    if (cpCtx && cpCanvas) {
+        cpCtx.clearRect(0, 0, cpCanvas.width, cpCanvas.height);
+    }
+};
 
 window.resetCleanPlate = () => {
     S.staged['clean-plate'] = null;
-    $('clean-plate-result').src = '';
-    $('clean-plate-preview-card').style.display = 'none';
-    $('clean-plate-editor').style.display = 'none';
-    $('clean-plate-drop').style.display = 'block';
-    $('clean-plate-status').textContent = 'Drop Image to Clean';
-    $('run-clean-plate').disabled = true;
-    $('dl-clean-plate').disabled = true;
-    if (cpCtx) cpCtx.clearRect(0, 0, cpCanvas.width, cpCanvas.height);
     const cpImgEl = $('clean-plate-img');
+    if (cpImgEl) {
+        if (cpImgEl._blobUrl) {
+            URL.revokeObjectURL(cpImgEl._blobUrl);
+            cpImgEl._blobUrl = null;
+        }
+        cpImgEl.src = '';
+    }
+    const res = $('clean-plate-result');
+    if (res) res.src = '';
+    const pc = $('clean-plate-preview-card');
+    if (pc) pc.style.display = 'none';
+    const ed = $('clean-plate-editor');
+    if (ed) ed.style.display = 'none';
+    const dr = $('clean-plate-drop');
+    if (dr) dr.style.display = 'block';
+    const st = $('clean-plate-status');
+    if (st) st.textContent = 'Drop Image to Clean';
+    const runBtn = $('run-clean-plate');
+    if (runBtn) runBtn.disabled = true;
+    const dlBtn = $('dl-clean-plate');
+    if (dlBtn) dlBtn.disabled = true;
+    if (cpCtx && cpCanvas) cpCtx.clearRect(0, 0, cpCanvas.width, cpCanvas.height);
     const inp = $('clean-plate-input');
-    if (cpImgEl) cpImgEl.src = '';
     if (inp) inp.value = '';
 };
 
-document.addEventListener('DOMContentLoaded', () => {
+function setupCleanPlateCanvasEvents() {
     cpCanvas = $('clean-plate-canvas');
-    if(cpCanvas) {
-        const getPos = (e) => {
-            const rect = cpCanvas.getBoundingClientRect();
-            const scaleX = cpCanvas.width / rect.width;
-            const scaleY = cpCanvas.height / rect.height;
-            let clientX = e.clientX, clientY = e.clientY;
-            if (e.touches && e.touches.length > 0) {
-                clientX = e.touches[0].clientX; clientY = e.touches[0].clientY;
-            }
-            return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
-        };
+    if (!cpCanvas) return;
+    cpCanvas.style.touchAction = 'none';
 
-        const startPaint = (e) => { isPainting = true; const p = getPos(e); cpCtx.beginPath(); cpCtx.moveTo(p.x, p.y); };
-        const paint = (e) => {
-            if (!isPainting) return;
-            if(e.cancelable) e.preventDefault();
-            const p = getPos(e);
-            cpCtx.lineWidth = parseInt($('brush-size').value, 10);
+    const getPos = (e) => {
+        const rect = cpCanvas.getBoundingClientRect();
+        const scaleX = cpCanvas.width / (rect.width || 1);
+        const scaleY = cpCanvas.height / (rect.height || 1);
+        let clientX = e.clientX, clientY = e.clientY;
+        if (e.touches && e.touches.length > 0) {
+            clientX = e.touches[0].clientX;
+            clientY = e.touches[0].clientY;
+        }
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    };
+
+    const startPaint = (e) => {
+        if (e.cancelable) e.preventDefault();
+        isPainting = true;
+        const p = getPos(e);
+        cpLastX = p.x;
+        cpLastY = p.y;
+        if (cpCtx) {
+            const size = parseInt($('brush-size')?.value || 30, 10);
+            cpCtx.lineWidth = size;
+            cpCtx.lineCap = 'round';
+            cpCtx.lineJoin = 'round';
             cpCtx.strokeStyle = 'rgba(255, 71, 87, 0.8)';
-            cpCtx.lineTo(p.x, p.y);
-            cpCtx.stroke();
-        };
-        const endPaint = () => { if(isPainting) { isPainting = false; cpCtx.closePath(); } };
+            cpCtx.fillStyle = 'rgba(255, 71, 87, 0.8)';
+            cpCtx.beginPath();
+            cpCtx.arc(p.x, p.y, size / 2, 0, Math.PI * 2);
+            cpCtx.fill();
+            cpCtx.beginPath();
+            cpCtx.moveTo(p.x, p.y);
+        }
+    };
 
-        cpCanvas.addEventListener('mousedown', startPaint);
-        cpCanvas.addEventListener('mousemove', paint);
-        cpCanvas.addEventListener('mouseup', endPaint);
-        cpCanvas.addEventListener('mouseleave', endPaint);
-        cpCanvas.addEventListener('touchstart', startPaint, {passive:false});
-        cpCanvas.addEventListener('touchmove', paint, {passive:false});
-        cpCanvas.addEventListener('touchend', endPaint);
-    }
-});
+    const paint = (e) => {
+        if (!isPainting || !cpCtx) return;
+        if (e.cancelable) e.preventDefault();
+        const p = getPos(e);
+        const size = parseInt($('brush-size')?.value || 30, 10);
+        cpCtx.lineWidth = size;
+        cpCtx.lineCap = 'round';
+        cpCtx.lineJoin = 'round';
+        cpCtx.strokeStyle = 'rgba(255, 71, 87, 0.8)';
+        cpCtx.beginPath();
+        cpCtx.moveTo(cpLastX, cpLastY);
+        cpCtx.lineTo(p.x, p.y);
+        cpCtx.stroke();
+        cpLastX = p.x;
+        cpLastY = p.y;
+    };
+
+    const endPaint = (e) => {
+        if (isPainting) {
+            if (e && e.cancelable) e.preventDefault();
+            isPainting = false;
+            if (cpCtx) cpCtx.closePath();
+        }
+    };
+
+    cpCanvas.addEventListener('mousedown', startPaint);
+    cpCanvas.addEventListener('mousemove', paint);
+    cpCanvas.addEventListener('mouseup', endPaint);
+    cpCanvas.addEventListener('mouseleave', endPaint);
+    cpCanvas.addEventListener('touchstart', startPaint, { passive: false });
+    cpCanvas.addEventListener('touchmove', paint, { passive: false });
+    cpCanvas.addEventListener('touchend', endPaint, { passive: false });
+    cpCanvas.addEventListener('touchcancel', endPaint, { passive: false });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', setupCleanPlateCanvasEvents);
+} else {
+    setupCleanPlateCanvasEvents();
+}
 
 function getSolidMaskBlob() {
     return new Promise((resolve) => {
@@ -514,9 +737,10 @@ function startPoll(tid, type) {
 
 function startPollingFallback(tid, type, handleUpdate) {
   let consecutiveErrors = 0;
+  const pollInterval = CFG.FALLBACK_POLL || 3000; // 3-second robust fallback polling
   S.polls[type] = setInterval(async () => {
     try {
-      const res = await fetch(`${CFG.BASE}/api/status/${tid}`, { signal: AbortSignal.timeout(4000) });
+      const res = await fetch(`${CFG.BASE}/api/status/${tid}`, { signal: AbortSignal.timeout(4500) });
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
       const data = await res.json();
       consecutiveErrors = 0;
@@ -524,10 +748,10 @@ function startPollingFallback(tid, type, handleUpdate) {
     } catch (e) {
       consecutiveErrors++;
       console.warn(`Polling error for ${type} (consecutive: ${consecutiveErrors}):`, e);
-      if (consecutiveErrors >= 5) {
+      if (consecutiveErrors >= 6) {
         clearInterval(S.polls[type]);
         delete S.polls[type];
-        notify('Connection lost — check server status', 'error');
+        notify('Server connection lost — please verify backend service', 'error');
         showProg(type, false);
         if (type === 'sonic') {
           const rb = $('sonic-render-btn'); if (rb) rb.disabled = false;
@@ -538,7 +762,7 @@ function startPollingFallback(tid, type, handleUpdate) {
         }
       }
     }
-  }, CFG.POLL);
+  }, pollInterval);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -823,10 +1047,18 @@ function initSlider(wrapId, barId, handleId, afterId) {
    8. SPECIFIC RUNNERS (Sonic, Omni)
 ═══════════════════════════════════════════════════════════════════════════════ */
 /* ── Sonic UI State & Helpers ── */
-/* ── Sonic UI State & Helpers ── */
 window.SonicUI = {
   mode: 'audio',
   silenceAction: 'cut',
+  activePreset: 'audio_vo',
+  presets: {
+    video_shorts:  { name: 'Shorts / Reels',      thresh: -30, dur: 0.3, pad: 100, outro: 1.5 },
+    video_yt:      { name: 'YouTube (Natural)',   thresh: -35, dur: 0.5, pad: 150, outro: 3.0 },
+    video_corp:    { name: 'Corporate (Safe)',    thresh: -42, dur: 0.8, pad: 250, outro: 5.0 },
+    audio_podcast: { name: 'Podcast Fast',        thresh: -32, dur: 0.4, pad: 120, outro: 3.0 },
+    audio_vo:      { name: 'Voiceover (Natural)', thresh: -36, dur: 0.5, pad: 150, outro: 3.0 },
+    audio_breath:  { name: 'Breath Removal',      thresh: -25, dur: 0.2, pad: 80,  outro: 2.0 },
+  },
   setMode(m) {
     this.mode = m;
     const btnAudio = $('sonic-mode-audio');
@@ -838,6 +1070,8 @@ window.SonicUI = {
     const input = $('sonic-input');
     const vidOpts = $('sonic-video-options');
     const renderBtn = $('sonic-render-btn');
+    const presetsVideo = $('sonic-presets-video');
+    const presetsAudio = $('sonic-presets-audio');
 
     if (m === 'video') {
       if (btnAudio) btnAudio.classList.remove('active');
@@ -847,12 +1081,15 @@ window.SonicUI = {
       if (icon) icon.textContent = '🎬';
       if (input) input.setAttribute('accept', 'video/*');
       if (vidOpts) vidOpts.style.display = 'block';
+      if (presetsVideo) presetsVideo.style.display = 'grid';
+      if (presetsAudio) presetsAudio.style.display = 'none';
       if (renderBtn) renderBtn.innerHTML = '🎬 Render Video Master';
       if (!S.staged.sonic || !S.staged.sonic.type.startsWith('video/')) {
         S.staged.sonic = null;
         if (status) status.textContent = 'Upload Video File (.mp4, .mov, .mkv)';
         if (renderBtn) renderBtn.disabled = true;
       }
+      this.selectPreset('video_yt');
     } else {
       if (btnVideo) btnVideo.classList.remove('active');
       if (btnAudio) btnAudio.classList.add('active');
@@ -861,13 +1098,53 @@ window.SonicUI = {
       if (icon) icon.textContent = '🎙️';
       if (input) input.setAttribute('accept', 'audio/*');
       if (vidOpts) vidOpts.style.display = 'none';
+      if (presetsVideo) presetsVideo.style.display = 'none';
+      if (presetsAudio) presetsAudio.style.display = 'grid';
       if (renderBtn) renderBtn.innerHTML = '🎧 Render Audio Master';
       if (!S.staged.sonic || !S.staged.sonic.type.startsWith('audio/')) {
         S.staged.sonic = null;
         if (status) status.textContent = 'Upload Audio Track (.mp3, .wav, .m4a)';
         if (renderBtn) renderBtn.disabled = true;
       }
+      this.selectPreset('audio_vo');
     }
+  },
+  selectPreset(key) {
+    const p = this.presets[key];
+    if (!p) return;
+    this.activePreset = key;
+
+    const threshEl = $('sonic-sil-thresh');
+    const durEl = $('sonic-sil-dur');
+    const padEl = $('sonic-sil-pad');
+    const outroEl = $('sonic-outro-sec');
+
+    if (threshEl) threshEl.value = p.thresh;
+    if (durEl) durEl.value = p.dur;
+    if (padEl) padEl.value = p.pad;
+    if (outroEl) outroEl.value = p.outro;
+
+    this.updateSilThreshold(p.thresh);
+    this.updateSilDuration(p.dur);
+    this.updateSilCrossfade(p.pad);
+    this.updateOutroSec(p.outro);
+
+    document.querySelectorAll('#view-sonic .preset-card').forEach(btn => {
+      if (btn.dataset.preset === key) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    });
+
+    const badge = $('sonic-preset-badge');
+    if (badge) badge.textContent = `Active: ${p.name}`;
+  },
+  onManualSliderChange() {
+    this.activePreset = 'custom';
+    document.querySelectorAll('#view-sonic .preset-card').forEach(btn => btn.classList.remove('active'));
+    const badge = $('sonic-preset-badge');
+    if (badge) badge.textContent = 'Active: Custom Fine-Tuned';
   },
   setSilenceAction(action) {
     this.silenceAction = action;
@@ -888,26 +1165,62 @@ window.SonicUI = {
     if (silControls) silControls.style.display = silenceActive ? 'block' : 'none';
   },
   updateSilThreshold(val) {
-    $('sonic-sil-thresh-val').textContent = val + ' dB';
+    const el = $('sonic-sil-thresh-val');
+    if (el) el.textContent = val + ' dB';
   },
   updateSilDuration(val) {
-    $('sonic-sil-dur-val').textContent = parseFloat(val).toFixed(1) + ' s';
+    const el = $('sonic-sil-dur-val');
+    if (el) el.textContent = parseFloat(val).toFixed(1) + ' s';
   },
   updateSilCrossfade(val) {
-    $('sonic-sil-pad-val').textContent = val + ' ms';
+    const el = $('sonic-sil-pad-val');
+    if (el) el.textContent = val + ' ms';
+  },
+  updateOutroSec(val) {
+    const el = $('sonic-outro-val');
+    if (el) el.textContent = parseFloat(val).toFixed(1) + ' s';
   },
   getState() {
+    const threshEl = $('sonic-sil-thresh');
+    const durEl = $('sonic-sil-dur');
+    const padEl = $('sonic-sil-pad');
+    const outroSecEl = $('sonic-outro-sec');
+
+    // Input bounds validation and clamping
+    let thresh = parseInt((threshEl || {}).value || '-35', 10);
+    thresh = isNaN(thresh) ? -35 : Math.max(-60, Math.min(-10, thresh));
+
+    let dur = parseFloat((durEl || {}).value || '0.5');
+    dur = isNaN(dur) ? 0.5 : Math.max(0.1, Math.min(3.0, dur));
+
+    let pad = parseInt((padEl || {}).value || '150', 10);
+    pad = isNaN(pad) ? 150 : Math.max(20, Math.min(500, pad));
+
+    let outro = parseFloat((outroSecEl || {}).value || '3.0');
+    outro = isNaN(outro) ? 3.0 : Math.max(0.0, Math.min(15.0, outro));
+
     return {
       mode: this.mode,
       silenceAction: this.silenceAction,
       file: S.staged.sonic,
       tools: [...document.querySelectorAll('#view-sonic .fx-pill.active')].map(p => p.dataset.fx),
-      silThreshold: ($('sonic-sil-thresh') || {}).value || '-35',
-      silDuration: ($('sonic-sil-dur') || {}).value || '0.4',
-      paddingMs: ($('sonic-sil-pad') || {}).value || '50',
+      silThreshold: String(thresh),
+      silDuration: dur.toFixed(2),
+      paddingMs: String(pad),
+      outroSec: outro,
     };
   },
 };
+
+// Wire up manual slider inputs to clear active preset state
+document.addEventListener('DOMContentLoaded', () => {
+  ['sonic-sil-thresh', 'sonic-sil-dur', 'sonic-sil-pad', 'sonic-outro-sec'].forEach(id => {
+    const el = $(id);
+    if (el) {
+      el.addEventListener('input', () => SonicUI.onManualSliderChange());
+    }
+  });
+});
 
 function runSonic() {
   const st = SonicUI.getState();
@@ -929,6 +1242,7 @@ function runSonic() {
   fd.append('threshold_db', st.silThreshold);
   fd.append('min_silence_ms', Math.round(parseFloat(st.silDuration) * 1000));
   fd.append('padding_ms', st.paddingMs);
+  fd.append('outro_sec', st.outroSec);
 
   fetch(`${CFG.BASE}/api/sonic-edit`, { method: 'POST', body: fd, signal: AbortSignal.timeout(900_000) })
   .then(res => res.json())
@@ -1022,337 +1336,633 @@ function initAudioPlayer(url) {
 
 window.setVolume = (val) => { $('vol-val').textContent = val + '%'; if (S.audio) S.audio.volume = val / 100; };
 /* ═══════════════════════════════════════════════════════════════════════════════
-   9. SMART UNIVERSAL DOWNLOADER (Zero-Click Resolve Architecture)
+   9. FUTURISTIC MEDIA FETCHER & STREAM INTERCEPTOR (PRO CONTROLLER)
+   - Zero-Click Auto Clipboard Link Resolving.
+   - Comprehensive Smart Stream Format Parsing.
+   - Precision In/Out Time Range Trimming with validation.
+   - SSE Realtime Speed / ETA / Stage Tracking with 3s Polling Fallback.
 ═══════════════════════════════════════════════════════════════════════════════ */
 
 /** Internal fetcher state */
 const FetcherState = {
-  meta: null,         // Resolved metadata from /api/media-meta
-  resolveTimer: null, // Debounce timer for auto-resolve
-  downloading: false, // Lock to prevent concurrent downloads
+  downloading: false,
+  resolveTimer: null
 };
 
-/** Reset the Media Card + loader + result card to hidden state */
-function resetFetcherCard() {
-  const loader = $('fetcher-loader');
-  const card   = $('media-card');
-  const prog   = $('fetcher-prog');
-  const result = $('fetcher-result-card');
-  const errBox = $('fetcher-error-box');
-  if (loader) loader.style.display = 'none';
-  if (card)   card.style.display   = 'none';
-  if (prog)   prog.style.display   = 'none';
-  if (result) result.style.display = 'none';
-  if (errBox) errBox.style.display = 'none';
-  
-  const playlistControls = $('playlist-controls');
-  if (playlistControls) playlistControls.classList.add('hidden');
+const MediaFetcherUI = {
+  meta: null,
+  activeTab: 'video', // 'video' | 'audio'
+  selectedFormat: null, // format object
+  isDownloading: false,
+  currentTaskId: null,
+  _lastClipboardUrl: '',
 
-  FetcherState.meta = null;
-  FetcherState.downloading = false;
-  if (S.polls.fetcher) {
-    if (S.polls.fetcher instanceof EventSource) S.polls.fetcher.close();
-    else clearInterval(S.polls.fetcher);
-    delete S.polls.fetcher;
-  }
-}
+  init() {
+    const input = document.getElementById('media-url');
+    const pasteBtn = document.getElementById('btn-auto-paste');
 
-/** Save resolved high-res thumbnail to disk — tries maxresdefault for YouTube */
-async function downloadThumbnail() {
-  const img = $('thumb-img');
-  const meta = FetcherState.meta;
-  if (!img || (!img.src && !meta)) {
-    notify('No thumbnail to download', 'error');
-    return;
-  }
+    if (input && !input.dataset.bound) {
+      input.dataset.bound = 'true';
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.analyzeUrl();
+        }
+      });
+      input.addEventListener('paste', () => {
+        setTimeout(() => this.analyzeUrl(), 50);
+      });
+    }
 
-  const btn = $('btn-cover-dl');
-  const origTxt = btn ? btn.innerHTML : '';
-  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Fetching…'; }
+    if (pasteBtn && !pasteBtn.dataset.bound) {
+      pasteBtn.dataset.bound = 'true';
+      pasteBtn.addEventListener('click', async () => {
+        await this.autoPasteAndFetch(true);
+      });
+    }
 
-  // For YouTube, try to get the absolute highest resolution first
-  const youtubeIdMatch = (meta?.webpage_url || meta?.original_url || '')
-    .match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/);
+    // Auto-read clipboard when window is refocused and active tab is fetcher
+    if (!window._fetcherFocusBound) {
+      window._fetcherFocusBound = true;
+      window.addEventListener('focus', () => {
+        if (S.view === 'fetcher') {
+          this.autoPasteAndFetch(false);
+        }
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && S.view === 'fetcher') {
+          this.autoPasteAndFetch(false);
+        }
+      });
+    }
+  },
 
-  const candidateUrls = [];
-  if (youtubeIdMatch) {
-    const vid = youtubeIdMatch[1];
-    candidateUrls.push(
-      `https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`,
-      `https://i.ytimg.com/vi/${vid}/sddefault.jpg`,
-      `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-    );
-  }
-  if (img.src && !img.src.startsWith('data:')) candidateUrls.push(img.src);
-  if (meta?.thumbnail)                        candidateUrls.push(meta.thumbnail);
+  isValidMediaUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
 
-  for (const url of candidateUrls) {
+    const mediaDomains = [
+      'youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'twitter.com', 'x.com',
+      'facebook.com', 'fb.watch', 'twitch.tv', 'vimeo.com', 'soundcloud.com', 'reddit.com',
+      'dailymotion.com', 'bilibili.com', 'pin.it', 'pinterest.com', 'threads.net'
+    ];
+
     try {
-      const res = await fetch(url);
-      if (!res.ok) continue;
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const isKnown = mediaDomains.some(d => host === d || host.endsWith('.' + d));
+      if (isKnown) return true;
+      return /\.(mp4|m3u8|webm|mp3|m4a|wav|ogg|mov)(\?.*)?$/i.test(parsed.pathname) || parsed.pathname.length > 3;
+    } catch {
+      return false;
+    }
+  },
+
+  async autoPasteAndFetch(isManual = false) {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+        if (isManual) notify('Clipboard API unavailable in this browser', 'error');
+        return;
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text) return;
+      const cleanUrl = text.trim();
+
+      const input = document.getElementById('media-url');
+      if (!input) return;
+
+      if (!this.isValidMediaUrl(cleanUrl)) {
+        if (isManual) {
+          input.value = cleanUrl;
+          notify('Pasted text from clipboard');
+        }
+        return;
+      }
+
+      // Avoid re-fetching the same URL automatically unless manual button clicked
+      if (!isManual) {
+        if (this._lastClipboardUrl === cleanUrl) return;
+        if (this.meta && (this.meta.webpage_url === cleanUrl || input.value.trim() === cleanUrl)) return;
+        if (this.isDownloading) return;
+      }
+
+      this._lastClipboardUrl = cleanUrl;
+      input.value = cleanUrl;
+      notify('Link auto-detected from clipboard & analyzing... 🚀', 'info');
+      await this.analyzeUrl();
+    } catch (err) {
+      if (isManual) {
+        notify('Clipboard permission denied or focus required', 'error');
+      } else {
+        console.debug('[MediaFetcher] Auto-paste bypassed:', err);
+      }
+    }
+  },
+
+  async analyzeUrl() {
+    const input = document.getElementById('media-url');
+    const url = (input?.value || '').trim();
+
+    if (!url) {
+      notify('Please enter or paste a media stream URL', 'error');
+      return;
+    }
+
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      notify('Invalid URL protocol. Must start with http:// or https://', 'error');
+      return;
+    }
+
+    this.resetState();
+
+    const loader = document.getElementById('fetcher-loader');
+    const errorBox = document.getElementById('fetcher-error-box');
+    const mediaCard = document.getElementById('media-card');
+
+    if (loader) loader.style.display = 'block';
+    if (errorBox) errorBox.style.display = 'none';
+    if (mediaCard) mediaCard.style.display = 'none';
+
+    try {
+      let res = await fetch(`${CFG.BASE}/api/fetch/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url }),
+        signal: AbortSignal.timeout(40_000)
+      }).catch(() => null);
+
+      if (!res || !res.ok) {
+        res = await fetch(`${CFG.BASE}/api/media-meta`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: url }),
+          signal: AbortSignal.timeout(40_000)
+        });
+      }
+
+      const data = await res.json();
+      if (loader) loader.style.display = 'none';
+
+      if (!res.ok || data.error) {
+        if (errorBox) {
+          errorBox.style.display = 'block';
+          const errMsg = document.getElementById('fetcher-error-msg');
+          if (errMsg) errMsg.textContent = data.error || 'Failed to resolve stream metadata.';
+        }
+        notify(data.error || 'Failed to resolve media stream.', 'error');
+        return;
+      }
+
+      this.meta = data;
+      this.renderMediaHub(data);
+      notify(`Stream resolved: ${data.title ? data.title.substring(0, 30) + '…' : 'Ready ✓'}`, 'info');
+
+    } catch (err) {
+      if (loader) loader.style.display = 'none';
+      if (errorBox) {
+        errorBox.style.display = 'block';
+        const errMsg = document.getElementById('fetcher-error-msg');
+        if (errMsg) errMsg.textContent = `Resolution error: ${err.message || 'Stream timeout'}`;
+      }
+      notify('Network error resolving stream manifest', 'error');
+    }
+  },
+
+  renderMediaHub(meta) {
+    const card = document.getElementById('media-card');
+    if (!card) return;
+
+    // Header info
+    const thumbImg = document.getElementById('thumb-img');
+    const titleEl = document.getElementById('media-title');
+    const uploaderEl = document.getElementById('media-uploader');
+    const platBadge = document.getElementById('media-platform-badge');
+    const durVal = document.getElementById('dur-val');
+    const maxResEl = document.getElementById('stream-max-res');
+    const durSizeEl = document.getElementById('dur-size');
+
+    if (thumbImg) thumbImg.src = meta.thumbnail || '';
+    if (titleEl) titleEl.textContent = meta.title || 'Unknown Stream';
+    if (uploaderEl) uploaderEl.textContent = meta.uploader || 'Creator';
+    if (durVal) durVal.textContent = meta.duration || '00:00';
+    if (maxResEl) maxResEl.textContent = meta.max_res || '1080p FHD';
+
+    // Platform Badge Formatting
+    const plat = (meta.platform || '').toLowerCase();
+    if (platBadge) {
+      if (plat.includes('youtube')) platBadge.innerHTML = '🔴 YouTube';
+      else if (plat.includes('tiktok')) platBadge.innerHTML = '🎵 TikTok (Watermark-Free)';
+      else if (plat.includes('instagram')) platBadge.innerHTML = '📸 Instagram Reel';
+      else if (plat.includes('twitter') || plat.includes('x')) platBadge.innerHTML = '🐦 Twitter / X';
+      else if (plat.includes('facebook')) platBadge.innerHTML = '📘 Facebook Video';
+      else if (plat.includes('twitch')) platBadge.innerHTML = '🟣 Twitch Stream';
+      else if (plat.includes('vimeo')) platBadge.innerHTML = '🎬 Vimeo Pro';
+      else if (plat.includes('soundcloud')) platBadge.innerHTML = '☁️ SoundCloud';
+      else platBadge.innerHTML = '🌐 Media Stream';
+    }
+
+    // Playlist Toggle
+    const plControls = document.getElementById('playlist-controls');
+    if (plControls) {
+      plControls.classList.toggle('hidden', !meta.is_playlist);
+    }
+
+    // Render Quality Cards
+    this.renderQualityCards(meta);
+
+    // Reveal Hub
+    card.style.display = 'block';
+  },
+
+  renderQualityCards(meta) {
+    const vGrid = document.getElementById('video-quality-cards');
+    const aGrid = document.getElementById('audio-quality-cards');
+    if (!vGrid || !aGrid) return;
+
+    vGrid.innerHTML = '';
+    aGrid.innerHTML = '';
+
+    const vFormats = meta.video_formats || [];
+    const aFormats = meta.audio_formats || [];
+
+    const videoList = vFormats.length ? vFormats : [
+      { quality: '1080', height: 1080, label: '1080p Full HD', tag: '1080p', fps: '60fps', codec: 'H.264', ext: 'MP4', format_type: 'video', size_str: 'High Quality' },
+      { quality: '720', height: 720, label: '720p HD', tag: '720p', fps: '30fps', codec: 'H.264', ext: 'MP4', format_type: 'video', size_str: 'Standard' }
+    ];
+
+    const audioList = aFormats.length ? aFormats : [
+      { quality: '320', format_id: 'mp3_320', label: 'MP3 Studio Master', tag: '320 kbps', codec: 'LAME MP3', ext: 'MP3', format_type: 'audio', size_str: '320k' },
+      { quality: '256', format_id: 'm4a_256', label: 'M4A / AAC Stream', tag: '256 kbps', codec: 'Native AAC', ext: 'M4A', format_type: 'audio', size_str: '256k' },
+      { quality: 'wav', format_id: 'wav_lossless', label: 'Lossless Master WAV', tag: '1411 kbps', codec: 'PCM 16-bit', ext: 'WAV', format_type: 'audio', size_str: 'Lossless' },
+      { quality: 'flac', format_id: 'flac_lossless', label: 'Hi-Res FLAC Master', tag: 'Hi-Res', codec: 'FLAC', ext: 'FLAC', format_type: 'audio', size_str: 'Hi-Res' }
+    ];
+
+    // Render Video Cards
+    videoList.forEach((vf, idx) => {
+      const isDefault = (idx === 0);
+      if (isDefault && (!this.selectedFormat || this.activeTab === 'video')) {
+        this.selectedFormat = vf;
+        const durSizeEl = document.getElementById('dur-size');
+        if (durSizeEl && vf.size_str) durSizeEl.textContent = vf.size_str;
+      }
+
+      const card = document.createElement('div');
+      card.className = `quality-card ${isDefault && this.activeTab === 'video' ? 'selected' : ''}`;
+      card.id = `qcard-video-${idx}`;
+      card.onclick = () => this.selectQualityCard('video', idx, vf);
+
+      card.innerHTML = `
+        <div class="q-card-top">
+          <span class="q-res-badge">${vf.label || vf.tag || 'Video'}</span>
+          <div class="q-radio-dot"></div>
+        </div>
+        <div class="q-card-body">
+          <span class="q-fps-badge">${vf.fps || '60fps'}</span>
+          <span class="q-codec-tag">${vf.codec || 'H.264'}</span>
+        </div>
+        <div class="q-card-bottom">
+          <span class="q-size-badge">${vf.size_str || 'Estimated'}</span>
+          <span class="q-format-pill">${vf.ext || 'MP4'}</span>
+        </div>
+      `;
+      vGrid.appendChild(card);
+    });
+
+    // Render Audio Cards
+    audioList.forEach((af, idx) => {
+      const card = document.createElement('div');
+      card.className = 'quality-card';
+      card.id = `qcard-audio-${idx}`;
+      card.onclick = () => this.selectQualityCard('audio', idx, af);
+
+      card.innerHTML = `
+        <div class="q-card-top">
+          <span class="q-res-badge">${af.label || af.tag}</span>
+          <div class="q-radio-dot"></div>
+        </div>
+        <div class="q-card-body">
+          <span class="q-fps-badge">${af.tag || 'Audio'}</span>
+          <span class="q-codec-tag">${af.codec || 'Audio'}</span>
+        </div>
+        <div class="q-card-bottom">
+          <span class="q-size-badge">${af.size_str || 'Audio Stream'}</span>
+          <span class="q-format-pill">${af.ext || 'MP3'}</span>
+        </div>
+      `;
+      aGrid.appendChild(card);
+    });
+  },
+
+  setQualityTab(tab) {
+    this.activeTab = tab;
+    const btnVideo = document.getElementById('mode-btn-video');
+    const btnAudio = document.getElementById('mode-btn-audio');
+    const vGrid = document.getElementById('video-quality-cards');
+    const aGrid = document.getElementById('audio-quality-cards');
+    const title = document.getElementById('quality-grid-title');
+
+    if (btnVideo) btnVideo.classList.toggle('active', tab === 'video');
+    if (btnAudio) btnAudio.classList.toggle('active', tab === 'audio');
+    if (vGrid) vGrid.classList.toggle('hidden', tab !== 'video');
+    if (aGrid) aGrid.classList.toggle('hidden', tab !== 'audio');
+    if (title) title.textContent = tab === 'video' ? 'SELECT VERIFIED VIDEO STREAM' : 'SELECT AUDIO EXTRACTION FORMAT';
+
+    const firstCard = tab === 'video' ? document.getElementById('qcard-video-0') : document.getElementById('qcard-audio-0');
+    if (firstCard) firstCard.click();
+  },
+
+  selectQualityCard(tab, idx, formatObj) {
+    this.selectedFormat = formatObj;
+    document.querySelectorAll('.quality-card').forEach(el => el.classList.remove('selected'));
+    const activeEl = document.getElementById(`qcard-${tab}-${idx}`);
+    if (activeEl) activeEl.classList.add('selected');
+
+    const durSizeEl = document.getElementById('dur-size');
+    if (durSizeEl && formatObj.size_str) {
+      durSizeEl.textContent = formatObj.size_str;
+    }
+  },
+
+  async downloadCoverArt() {
+    if (!this.meta || !this.meta.thumbnail) {
+      notify('No cover art available', 'error');
+      return;
+    }
+    const btn = document.getElementById('btn-cover-dl');
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) btn.innerHTML = '⏳ Fetching Cover…';
+
+    try {
+      const res = await fetch(this.meta.thumbnail);
       const blob = await res.blob();
-      const objectUrl = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = objectUrl;
-      // Derive a clean filename
-      const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg','jpg');
-      const safeName = (meta?.title || 'Aether_Cover').replace(/[^\w\s-]/g,'').trim().replace(/\s+/g,'_').substring(0, 60);
-      a.download = `${safeName}.${ext}`;
+      a.href = url;
+      const safeTitle = (this.meta.title || 'Aether_Cover').replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 50);
+      a.download = `${safeTitle}_cover.jpg`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 100);
-      notify('Cover downloaded ✓');
-      if (btn) { btn.disabled = false; btn.innerHTML = origTxt; }
-      return;
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify('Cover Art downloaded successfully ✓');
     } catch (err) {
-      console.warn('Thumbnail fetch failed for', url, err);
+      window.open(this.meta.thumbnail, '_blank');
+    } finally {
+      if (btn) btn.innerHTML = prevHtml;
     }
-  }
+  },
 
-  // Last resort — open in new tab
-  const fallbackUrl = candidateUrls[candidateUrls.length - 1];
-  if (fallbackUrl) window.open(fallbackUrl, '_blank');
-  else notify('No cover image available', 'error');
-  if (btn) { btn.disabled = false; btn.innerHTML = origTxt; }
-}
-window.downloadThumbnail = downloadThumbnail;
+  clearTrim() {
+    const s = document.getElementById('crop-start');
+    const e = document.getElementById('crop-end');
+    if (s) s.value = '';
+    if (e) e.value = '';
+    notify('Segment trim cleared');
+  },
 
-/** Toggle playlist mode via checkbox */
-function _setPlaylistMode(downloadAll) {
-  const checkbox = $('dl-playlist');
-  if (checkbox) checkbox.checked = downloadAll;
-}
-window._setPlaylistMode = _setPlaylistMode;
-
-/** Build and display the smart action button grid from available format metadata */
-function _buildSmartGrid(meta) {
-  const vGrid = $('smart-video-grid');
-  const aGrid = $('smart-audio-grid');
-  if (!vGrid || !aGrid) return;
-
-  vGrid.innerHTML = '';
-  aGrid.innerHTML = '';
-
-  // Show/hide playlist controls banner + default to single-item mode
-  const playlistControls = $('playlist-controls');
-  if (playlistControls) {
-    if (meta.is_playlist) {
-      playlistControls.classList.remove('hidden');
-      _setPlaylistMode(false);
-    } else {
-      playlistControls.classList.add('hidden');
-    }
-  }
-
-  const av = meta.available || {};
-  const vButtons = [];
-  const aButtons = [];
-
-  // Video options
-  if (av.has_4k) {
-    vButtons.push({ label: 'Download 4K',    icon: '4K',  fmt: 'both',  quality: '2160', cls: 'btn-smart--4k' });
-  }
-  if (av.has_1440p) {
-    vButtons.push({ label: 'Download 2K',    icon: '2K',  fmt: 'both',  quality: '1440', cls: 'btn-smart--2k' });
-  }
-  if (av.has_1080p || (!av.has_4k && !av.has_1440p)) {
-    vButtons.push({ label: 'Download 1080p', icon: 'FHD', fmt: 'both',  quality: '1080', cls: 'btn-smart--fhd' });
-  }
-  if (av.has_720p) {
-    vButtons.push({ label: 'Download 720p',  icon: 'HD',  fmt: 'both',  quality: '720',  cls: 'btn-smart--hd' });
-  }
-  if (vButtons.length === 0) {
-    vButtons.push({ label: 'Download Best',  icon: 'HD+', fmt: 'both',  quality: 'best', cls: 'btn-smart--fhd' });
-  }
-  
-  // Audio options
-  aButtons.push({ label: 'Download MP3',   icon: 'MP3', fmt: 'audio', quality: 'best', cls: 'btn-smart--mp3' });
-
-  // Render video buttons using the btn-smart format
-  vButtons.forEach(btn => {
-    const el = document.createElement('button');
-    el.className = `btn-smart ${btn.cls}`;
-    el.innerHTML = `<span class="smart-btn-icon">${btn.icon}</span> <span class="smart-btn-label">${btn.label}</span>`;
-    el.onclick = () => triggerFetcherDownload(btn.fmt, btn.quality);
-    vGrid.appendChild(el);
-  });
-
-  // Render audio buttons using the btn-smart format
-  aButtons.forEach(btn => {
-    const el = document.createElement('button');
-    el.className = `btn-smart ${btn.cls}`;
-    el.innerHTML = `<span class="smart-btn-icon">${btn.icon}</span> <span class="smart-btn-label">${btn.label}</span>`;
-    el.onclick = () => triggerFetcherDownload(btn.fmt, btn.quality);
-    aGrid.appendChild(el);
-  });
-}
-
-/** Populate the Media Card with resolved metadata and smoothly reveal it */
-function _showMediaCard(meta) {
-  const card = $('media-card');
-  if (!card) return;
-
-  // Thumbnail
-  const thumbImg = $('thumb-img');
-  if (thumbImg) {
-    thumbImg.src = meta.thumbnail || '';
-    thumbImg.style.display = meta.thumbnail ? 'block' : 'none';
-  }
-
-  // Platform Badge
-  const plat = (meta.platform || '').toLowerCase();
-  const platBadge = $('media-platform-badge');
-  if (platBadge) {
-    if (plat.includes('youtube')) platBadge.innerHTML = '🔴 YouTube';
-    else if (plat.includes('tiktok')) platBadge.innerHTML = '🎵 TikTok (Watermark-Free)';
-    else if (plat.includes('instagram')) platBadge.innerHTML = '📸 Instagram Reel';
-    else if (plat.includes('twitter') || plat.includes('x')) platBadge.innerHTML = '🐦 Twitter / X';
-    else if (plat.includes('facebook')) platBadge.innerHTML = '📘 Facebook Video';
-    else if (plat.includes('vimeo')) platBadge.innerHTML = '🎬 Vimeo';
-    else platBadge.innerHTML = '🌐 Media Stream';
-  }
-
-  // Duration
-  const durVal = $('dur-val');
-  if (durVal) durVal.textContent = meta.duration || '—';
-
-  // Size
-  const sizeVal = $('dur-size');
-  if (sizeVal) {
-    const sizeMb = ((parseInt(meta.duration || '0') || 165) * 0.22).toFixed(1);
-    sizeVal.textContent = (meta.size_mb || sizeMb) + ' MB';
-  }
-
-  _buildSmartGrid(meta);
-
-  // Clear trim fields
-  const cropStart = $('crop-start'), cropEnd = $('crop-end');
-  if (cropStart) cropStart.value = '';
-  if (cropEnd)   cropEnd.value   = '';
-
-  // Reset audio toggle
-  const audioToggle = $('fetcher-audio-toggle');
-  if (audioToggle) audioToggle.checked = false;
-
-  // Both format panels visible by default (audio toggle hides video)
-  const videoSection = $('fetcher-video-actions');
-  const audioSection = $('fetcher-audio-actions');
-  if (videoSection) videoSection.style.display = '';
-  if (audioSection) audioSection.style.display = '';
-
-  // Reveal card with fade animation
-  card.style.display = 'flex';
-  card.style.opacity = '0';
-  card.style.transform = 'translateY(10px)';
-  card.style.transition = '';
-  requestAnimationFrame(() => {
-    card.style.transition = 'opacity 0.4s ease, transform 0.4s ease';
-    requestAnimationFrame(() => {
-      card.style.opacity = '1';
-      card.style.transform = 'translateY(0)';
-    });
-  });
-}
-
-/** Auto-resolve: triggered on paste/input with debounce */
-async function autoResolveMeta() {
-  const urlVal = ($('media-url')?.value || '').trim();
-  resetFetcherCard();
-  if (!urlVal || !urlVal.startsWith('http')) return;
-
-  const loader = $('fetcher-loader');
-  if (loader) loader.style.display = 'block';
-
-  try {
-    const res = await fetch(`${CFG.BASE}/api/media-meta`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: urlVal }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const data = await res.json();
-
-    if (loader) loader.style.display = 'none';
-
-    if (!res.ok || data.error) {
-      const errBox = $('fetcher-error-box');
-      if (errBox) errBox.style.display = 'block';
-      notify(data.error || 'Failed to resolve media URL.', 'error');
+  async startStreamDownload() {
+    if (this.isDownloading) {
+      notify('A stream download is already running', 'error');
       return;
     }
 
-    FetcherState.meta = data;
-    _showMediaCard(data);
-  } catch (err) {
-    if (loader) loader.style.display = 'none';
-    const errBox = $('fetcher-error-box');
-    if (errBox) errBox.style.display = 'block';
-    if (err.name !== 'AbortError') {
-      notify('Could not reach server — is AetherFlow running?', 'error');
+    const input = document.getElementById('media-url');
+    const url = (input?.value || '').trim();
+    if (!url) {
+      notify('No URL specified', 'error');
+      return;
     }
-  }
-}
 
-/** Called when user clicks a smart action grid button */
-async function triggerFetcherDownload(formatType, quality) {
-  if (FetcherState.downloading) { notify('A download is already in progress.', 'error'); return; }
-  const urlVal = ($('media-url')?.value || '').trim();
-  if (!urlVal) { notify('No URL — paste one first.', 'error'); return; }
+    const selectedFmt = this.selectedFormat || (this.meta?.video_formats ? this.meta.video_formats[0] : { quality: 'best', format_type: 'video' });
+    const isAudio = (this.activeTab === 'audio' || selectedFmt.format_type === 'audio');
 
-  const startVal = ($('crop-start')?.value || '').trim();
-  const endVal   = ($('crop-end')?.value || '').trim();
+    const cropStart = (document.getElementById('crop-start')?.value || '').trim();
+    const cropEnd = (document.getElementById('crop-end')?.value || '').trim();
+    const embedThumb = document.getElementById('embed-thumb')?.checked ?? true;
+    const dlPlaylist = document.getElementById('dl-playlist')?.checked ?? false;
 
-  // Read toggle inputs
-  const embedThumb = ($('embed-thumb')?.checked) || false;
-  // Playlist: read from checkbox
-  const playlistControls = $('playlist-controls');
-  const playlistCheckbox = $('dl-playlist');
-  const downloadPlaylist = (playlistControls && !playlistControls.classList.contains('hidden') && playlistCheckbox?.checked) || false;
+    this.isDownloading = true;
 
-  FetcherState.downloading = true;
+    // Show Progress State
+    const progBox = document.getElementById('fetcher-prog');
+    const resultCard = document.getElementById('fetcher-result-card');
+    const errorBox = document.getElementById('fetcher-error-box');
+    const fillEl = document.getElementById('fetcher-fill');
+    const pctEl = document.getElementById('fetcher-pct');
+    const stageEl = document.getElementById('fetcher-stage');
+    const statusTextEl = document.getElementById('fetcher-status-text');
+    const speedEtaEl = document.getElementById('fetcher-speed-eta');
 
-  const card = $('media-card');
-  if (card) card.style.opacity = '0.4';
-  showProg('fetcher', true);
-  setProgress('fetcher', 3, 'Queueing download…');
-  const resultCard = $('fetcher-result-card');
-  if (resultCard) resultCard.style.display = 'none';
+    if (errorBox) errorBox.style.display = 'none';
+    if (progBox) progBox.style.display = 'block';
+    if (resultCard) resultCard.style.display = 'none';
+    if (fillEl) fillEl.style.width = '5%';
+    if (pctEl) pctEl.textContent = '5%';
+    if (stageEl) stageEl.textContent = `Connecting to stream (${selectedFmt.label || selectedFmt.quality || 'Auto'})...`;
+    if (statusTextEl) statusTextEl.textContent = 'Initializing engine & stream buffers...';
+    if (speedEtaEl) speedEtaEl.textContent = '';
 
-  try {
     const payload = {
-      url: urlVal,
-      format_type: formatType,
-      quality: quality,
-      start_time: startVal || null,
-      end_time: endVal || null,
+      url: url,
+      format_type: isAudio ? 'audio' : 'both',
+      quality: selectedFmt.quality || 'best',
+      start_time: cropStart || null,
+      end_time: cropEnd || null,
       embed_thumbnail: embedThumb,
-      download_playlist: downloadPlaylist
+      download_playlist: dlPlaylist
     };
-    const res = await fetch(`${CFG.BASE}/api/media-fetch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    startPoll(data.task_id, 'fetcher');
-  } catch (err) {
-    notify(err.message, 'error');
-    showProg('fetcher', false);
-    FetcherState.downloading = false;
-    if (card) card.style.opacity = '1';
-  }
-}
 
-/** "Clear Trim" button handler */
-window.clearTrim = () => {
-  const s = $('crop-start'), e = $('crop-end');
-  if (s) s.value = '';
-  if (e) e.value = '';
+    try {
+      let res = await fetch(`${CFG.BASE}/api/fetch/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => null);
+
+      if (!res || !res.ok) {
+        res = await fetch(`${CFG.BASE}/api/media-fetch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      this.currentTaskId = data.task_id;
+      this.streamProgress(data.task_id);
+
+    } catch (err) {
+      this.isDownloading = false;
+      if (progBox) progBox.style.display = 'none';
+      if (errorBox) {
+        errorBox.style.display = 'block';
+        const msgEl = document.getElementById('fetcher-error-msg');
+        if (msgEl) msgEl.textContent = `Download initiation error: ${err.message}`;
+      }
+      notify(`Download execution failed: ${err.message}`, 'error');
+    }
+  },
+
+  streamProgress(taskId) {
+    const progBox = document.getElementById('fetcher-prog');
+    const resultCard = document.getElementById('fetcher-result-card');
+    const fillEl = document.getElementById('fetcher-fill');
+    const pctEl = document.getElementById('fetcher-pct');
+    const stageEl = document.getElementById('fetcher-stage');
+    const statusTextEl = document.getElementById('fetcher-status-text');
+    const speedEtaEl = document.getElementById('fetcher-speed-eta');
+    const dlBtn = document.getElementById('fetcher-download-btn');
+    const metaEl = document.getElementById('fetcher-result-meta');
+
+    let isFinished = false;
+    let sseSource = null;
+    let pollInterval = null;
+
+    const onComplete = (data) => {
+      if (isFinished) return;
+      isFinished = true;
+      this.isDownloading = false;
+      if (sseSource) { sseSource.close(); sseSource = null; }
+      if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+
+      if (progBox) progBox.style.display = 'none';
+      if (resultCard) resultCard.style.display = 'block';
+
+      const dlUrl = data.download_url || `/download/${taskId}/${data.filename || 'media.mp4'}`;
+      if (dlBtn) {
+        dlBtn.href = dlUrl.startsWith('http') ? dlUrl : `${CFG.BASE}${dlUrl}`;
+        dlBtn.download = data.filename || 'downloaded_media.mp4';
+      }
+      if (metaEl) {
+        const sz = data.file_size ? `${(data.file_size / (1024 * 1024)).toFixed(1)} MB` : '';
+        metaEl.textContent = `${data.filename || 'media.mp4'} ${sz ? '· ' + sz : ''}`;
+      }
+
+      notify('🎉 Stream download & merge complete!');
+    };
+
+    const onError = (errMsg) => {
+      if (isFinished) return;
+      isFinished = true;
+      this.isDownloading = false;
+      if (sseSource) { sseSource.close(); sseSource = null; }
+      if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+
+      if (progBox) progBox.style.display = 'none';
+      const errorBox = document.getElementById('fetcher-error-box');
+      if (errorBox) {
+        errorBox.style.display = 'block';
+        const msgEl = document.getElementById('fetcher-error-msg');
+        if (msgEl) msgEl.textContent = `Download failed: ${errMsg}`;
+      }
+      notify(`Download error: ${errMsg}`, 'error');
+    };
+
+    const startHttpPolling = () => {
+      if (pollInterval) return;
+      pollInterval = setInterval(async () => {
+        try {
+          const res = await fetch(`${CFG.BASE}/api/status/${taskId}`, { signal: AbortSignal.timeout(4500) });
+          if (!res.ok) return;
+          const data = await res.json();
+          const pct = data.progress || 0;
+          if (fillEl) fillEl.style.width = `${pct}%`;
+          if (pctEl) pctEl.textContent = `${pct}%`;
+          if (data.stage && stageEl) stageEl.textContent = data.stage;
+          if (data.status_text && statusTextEl) statusTextEl.textContent = data.status_text;
+          if (data.speed_eta && speedEtaEl) speedEtaEl.textContent = data.speed_eta;
+
+          if (data.status === 'done') onComplete(data);
+          else if (data.status === 'error') onError(data.error);
+        } catch (err) {
+          console.debug('Polling check:', err);
+        }
+      }, 800);
+    };
+
+    if (window.EventSource) {
+      try {
+        sseSource = new EventSource(`${CFG.BASE}/api/status/stream/${taskId}`);
+        sseSource.onmessage = (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            const pct = data.progress || 0;
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            if (pctEl) pctEl.textContent = `${pct}%`;
+            if (data.stage && stageEl) stageEl.textContent = data.stage;
+            if (data.status_text && statusTextEl) statusTextEl.textContent = data.status_text;
+            if (data.speed_eta && speedEtaEl) speedEtaEl.textContent = data.speed_eta;
+
+            if (data.status === 'done') onComplete(data);
+            else if (data.status === 'error') onError(data.error);
+          } catch (err) {
+            console.error('SSE JSON error:', err);
+          }
+        };
+
+        sseSource.onerror = () => {
+          if (sseSource) { sseSource.close(); sseSource = null; }
+          startHttpPolling();
+        };
+      } catch (e) {
+        startHttpPolling();
+      }
+    } else {
+      startHttpPolling();
+    }
+  },
+
+  resetFetcher() {
+    this.resetState();
+    const input = document.getElementById('media-url');
+    if (input) input.value = '';
+    const cropStart = document.getElementById('crop-start');
+    const cropEnd = document.getElementById('crop-end');
+    if (cropStart) cropStart.value = '';
+    if (cropEnd) cropEnd.value = '';
+    this._lastClipboardUrl = '';
+  },
+
+  resetState() {
+    this.meta = null;
+    this.selectedFormat = null;
+    this.isDownloading = false;
+    this.currentTaskId = null;
+
+    const loader = document.getElementById('fetcher-loader');
+    const card = document.getElementById('media-card');
+    const prog = document.getElementById('fetcher-prog');
+    const result = document.getElementById('fetcher-result-card');
+    const errBox = document.getElementById('fetcher-error-box');
+
+    if (loader) loader.style.display = 'none';
+    if (card) card.style.display = 'none';
+    if (prog) prog.style.display = 'none';
+    if (result) result.style.display = 'none';
+    if (errBox) errBox.style.display = 'none';
+  }
 };
 
+// Global Fetcher Initializer
+function initFetcherView() {
+  MediaFetcherUI.init();
+  MediaFetcherUI.autoPasteAndFetch(false);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => MediaFetcherUI.init());
+} else {
+  MediaFetcherUI.init();
+}
+
 /* ── Omni Campaign ── */
+
 async function runOmniCampaign() {
     const text = $('omni-input-text').value.trim();
     if(!text) return;
@@ -1414,32 +2024,7 @@ function bindDrop(id, type) {
    11. DOM READY INIT
 ═══════════════════════════════════════════════════════════════════════════════ */
 
-/**
- * initFetcherView — called every time the user navigates to the Fetcher tab.
- * Tries to auto-read the clipboard and pre-fill the URL input.
- */
-function initFetcherView() {
-  try {
-    const input = $('media-url');
-    if (!input) return;
-    // Only auto-paste if the field is empty
-    if (input.value.trim()) return;
-    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
-      navigator.clipboard.readText().then(text => {
-        const url = (text || '').trim();
-        if (url.startsWith('http://') || url.startsWith('https://')) {
-          input.value = url;
-          notify('URL auto-detected from clipboard 🚀');
-          autoResolveMeta();
-        }
-      }).catch(() => {
-        // Clipboard permission denied — silent, user can paste manually
-      });
-    }
-  } catch (err) {
-    console.debug('initFetcherView clipboard read failed:', err);
-  }
-}
+
 
 document.addEventListener('DOMContentLoaded', () => {
   // Drop zones
@@ -1556,3 +2141,1199 @@ window.copyTextToClipboard = (text, platformName) => {
     notify('Failed to copy text', 'error');
   });
 };
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   UNIVERSAL MEDIA CONVERTER & PROCESSOR (PRO STUDIO CONTROLLER)
+═══════════════════════════════════════════════════════════════════════════════ */
+
+const MediaConverterUI = {
+  stagedFiles: [],
+  queue: [],
+  aspectLocked: true,
+  primaryImageAspect: null,
+  activeCategory: 'video',
+
+  init() {
+    const dropzone = document.getElementById('converter-dropzone');
+    const fileInput = document.getElementById('converter-file-input');
+    const browseBtn = document.getElementById('converter-browse-btn');
+    const clearBtn = document.getElementById('converter-clear-staged-btn');
+
+    if (!dropzone || dropzone.dataset.bound === 'true') return;
+    dropzone.dataset.bound = 'true';
+
+    // Click triggers
+    dropzone.addEventListener('click', (e) => {
+      if (e.target.closest('button') || e.target.closest('.drop-action-row')) return;
+      if (fileInput) fileInput.click();
+    });
+
+    if (browseBtn) {
+      browseBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (fileInput) fileInput.click();
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.resetStudio();
+      });
+    }
+
+    // Drag & Drop
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('active', 'drag-over');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(evt => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('active', 'drag-over');
+      });
+    });
+
+    dropzone.addEventListener('drop', (e) => {
+      const files = e.dataTransfer ? e.dataTransfer.files : null;
+      if (files && files.length > 0) {
+        this.handleFiles(Array.from(files));
+      }
+    });
+
+    if (fileInput) {
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files && fileInput.files.length > 0) {
+          this.handleFiles(Array.from(fileInput.files));
+        }
+      });
+    }
+  },
+
+  handleFiles(fileList) {
+    if (!fileList || fileList.length === 0) return;
+
+    // 0-Byte Validation: Reject empty or corrupt files immediately
+    const validFiles = [];
+    for (const f of fileList) {
+      if (!f || f.size === 0) {
+        notify(`Rejected empty/corrupted file (0 KB): ${f ? f.name : 'Unknown'}`, 'error');
+      } else {
+        validFiles.push(f);
+      }
+    }
+
+    if (validFiles.length === 0) return;
+
+    this.stagedFiles = validFiles;
+    const primary = validFiles[0];
+    const ext = primary.name.split('.').pop().toLowerCase();
+
+    // Determine MIME category
+    let cat = 'video';
+    let icon = '🎬';
+    let badgeText = 'VIDEO STUDIO';
+
+    if (['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tiff', 'tif', 'ico', 'svg'].includes(ext)) {
+      cat = 'image';
+      icon = '🖼️';
+      badgeText = 'IMAGE STUDIO';
+    } else if (['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma', 'opus', 'aiff'].includes(ext)) {
+      cat = 'audio';
+      icon = '🎧';
+      badgeText = 'AUDIO STUDIO';
+    }
+
+    this.activeCategory = cat;
+
+    // Update Staged Summary Bar
+    const nameEl = document.getElementById('staged-primary-name');
+    const sizeEl = document.getElementById('staged-primary-size');
+    const iconEl = document.getElementById('staged-type-icon');
+    const badgeEl = document.getElementById('staged-type-badge');
+    const batchBadgeEl = document.getElementById('staged-batch-badge');
+    const clearBtn = document.getElementById('converter-clear-staged-btn');
+
+    if (nameEl) nameEl.textContent = primary.name;
+    if (sizeEl) sizeEl.textContent = formatBytes(primary.size);
+    if (iconEl) iconEl.textContent = icon;
+    if (badgeEl) {
+      badgeEl.textContent = badgeText;
+      badgeEl.className = `media-type-badge ${cat}`;
+    }
+
+    if (batchBadgeEl) {
+      if (validFiles.length > 1) {
+        batchBadgeEl.textContent = `+${validFiles.length - 1} more file${validFiles.length > 2 ? 's' : ''}`;
+        batchBadgeEl.classList.remove('hidden');
+      } else {
+        batchBadgeEl.classList.add('hidden');
+      }
+    }
+
+    if (clearBtn) clearBtn.style.display = 'inline-block';
+
+    // Show/Hide applicable Pro Panels
+    const configStage = document.getElementById('converter-config-stage');
+    const videoPanel = document.getElementById('panel-video-config');
+    const audioPanel = document.getElementById('panel-audio-config');
+    const imagePanel = document.getElementById('panel-image-config');
+
+    if (configStage) configStage.classList.remove('hidden');
+    if (videoPanel) videoPanel.classList.toggle('hidden', cat !== 'video');
+    if (audioPanel) audioPanel.classList.toggle('hidden', cat !== 'audio');
+    if (imagePanel) imagePanel.classList.toggle('hidden', cat !== 'image');
+
+    // If image, read natural dimensions for aspect ratio auto-lock
+    if (cat === 'image') {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          this.primaryImageAspect = img.naturalWidth / img.naturalHeight;
+          const wInput = document.getElementById('resize-width');
+          const hInput = document.getElementById('resize-height');
+          if (wInput) wInput.placeholder = `${img.naturalWidth}`;
+          if (hInput) hInput.placeholder = `${img.naturalHeight}`;
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(primary);
+    }
+
+    // Refresh dynamic sub-options
+    if (cat === 'video') this.onVideoCodecChange();
+    if (cat === 'audio') this.onAudioFormatChange();
+    if (cat === 'image') this.onImageFormatChange();
+  },
+
+  onVideoFormatChange() {
+    // Format change handler
+  },
+
+  onVideoCodecChange() {
+    const codecSelect = document.getElementById('video-codec');
+    const crfSlider = document.getElementById('video-crf');
+    const crfBadge = document.getElementById('video-crf-val');
+    if (!codecSelect || !crfSlider || !crfBadge) return;
+
+    const codec = codecSelect.value;
+    if (codec === 'prores') {
+      crfSlider.disabled = true;
+      crfBadge.textContent = 'ProRes 422 HQ (Profile-Managed)';
+      crfBadge.style.opacity = '0.6';
+    } else {
+      crfSlider.disabled = false;
+      crfBadge.style.opacity = '1.0';
+      this.updateCrfVal(crfSlider.value);
+    }
+  },
+
+  updateCrfVal(val) {
+    const badge = document.getElementById('video-crf-val');
+    if (!badge) return;
+    const n = parseInt(val, 10);
+    let desc = 'Balanced Web';
+    if (n <= 19) desc = 'Visually Lossless';
+    else if (n <= 22) desc = 'High Quality';
+    else if (n >= 26) desc = 'Compact Stream';
+    badge.textContent = `CRF ${n} (${desc})`;
+  },
+
+  onAudioFormatChange() {
+    const fmtSelect = document.getElementById('audio-target-format');
+    const bitrateSelect = document.getElementById('audio-bitrate');
+    const bitrateStatus = document.getElementById('audio-bitrate-status');
+    if (!fmtSelect || !bitrateSelect || !bitrateStatus) return;
+
+    const fmt = fmtSelect.value.toLowerCase();
+    if (fmt === 'wav' || fmt === 'flac') {
+      bitrateSelect.disabled = true;
+      bitrateStatus.textContent = fmt === 'wav' ? 'Lossless PCM (N/A)' : 'FLAC Lossless (N/A)';
+      bitrateStatus.style.opacity = '0.6';
+    } else {
+      bitrateSelect.disabled = false;
+      bitrateStatus.textContent = `${bitrateSelect.value} kbps`;
+      bitrateStatus.style.opacity = '1.0';
+    }
+  },
+
+  onImageFormatChange() {
+    const fmtSelect = document.getElementById('image-target-format');
+    const qualitySlider = document.getElementById('image-quality');
+    const qualityBadge = document.getElementById('image-quality-val');
+    if (!fmtSelect || !qualitySlider || !qualityBadge) return;
+
+    const fmt = fmtSelect.value.toLowerCase();
+    if (fmt === 'png' || fmt === 'tiff') {
+      qualitySlider.disabled = true;
+      qualityBadge.textContent = 'Lossless (100%)';
+      qualityBadge.style.opacity = '0.6';
+    } else {
+      qualitySlider.disabled = false;
+      qualityBadge.style.opacity = '1.0';
+      this.updateImageQualityVal(qualitySlider.value);
+    }
+  },
+
+  updateImageQualityVal(val) {
+    const badge = document.getElementById('image-quality-val');
+    if (!badge) return;
+    badge.textContent = `${val}% Quality`;
+  },
+
+  toggleAspectLock() {
+    this.aspectLocked = !this.aspectLocked;
+    const btn = document.getElementById('aspect-lock-btn');
+    const icon = document.getElementById('aspect-lock-icon');
+    if (btn) btn.classList.toggle('active', this.aspectLocked);
+    if (icon) icon.textContent = this.aspectLocked ? '🔒' : '🔓';
+  },
+
+  onDimensionInput(axis) {
+    if (!this.aspectLocked || !this.primaryImageAspect) return;
+    const wInput = document.getElementById('resize-width');
+    const hInput = document.getElementById('resize-height');
+    if (!wInput || !hInput) return;
+
+    if (axis === 'w') {
+      const wVal = parseInt(wInput.value, 10);
+      if (wVal > 0) {
+        hInput.value = Math.round(wVal / this.primaryImageAspect);
+      }
+    } else if (axis === 'h') {
+      const hVal = parseInt(hInput.value, 10);
+      if (hVal > 0) {
+        wInput.value = Math.round(hVal * this.primaryImageAspect);
+      }
+    }
+  },
+
+  resetDimensions() {
+    const wInput = document.getElementById('resize-width');
+    const hInput = document.getElementById('resize-height');
+    if (wInput) wInput.value = '';
+    if (hInput) hInput.value = '';
+  },
+
+  resetStudio() {
+    this.stagedFiles = [];
+    const configStage = document.getElementById('converter-config-stage');
+    const queueContainer = document.getElementById('converter-queue-container');
+    const fileInput = document.getElementById('converter-file-input');
+    const clearBtn = document.getElementById('converter-clear-staged-btn');
+
+    if (configStage) configStage.classList.add('hidden');
+    if (queueContainer) queueContainer.classList.add('hidden');
+    if (fileInput) fileInput.value = '';
+    if (clearBtn) clearBtn.style.display = 'none';
+    this.resetDimensions();
+  },
+
+  async startProcessing() {
+    if (!this.stagedFiles || this.stagedFiles.length === 0) {
+      notify('Please select media files first', 'error');
+      return;
+    }
+
+    const filesToProcess = [...this.stagedFiles];
+    const cat = this.activeCategory;
+
+    // Collect configurations
+    let targetFormat = 'mp4';
+    let videoCodec = 'h264';
+    let crf = 23;
+    let gpuAccel = true;
+    let audioBitrate = '320';
+    let sampleRate = '44100';
+    let imageQuality = 95;
+    let resizeW = '';
+    let resizeH = '';
+
+    if (cat === 'video') {
+      targetFormat = (document.getElementById('video-target-format')?.value || 'mp4').toLowerCase();
+      videoCodec = document.getElementById('video-codec')?.value || 'h264';
+      crf = document.getElementById('video-crf')?.value || 23;
+      gpuAccel = document.getElementById('video-gpu-accel')?.checked ?? true;
+    } else if (cat === 'audio') {
+      targetFormat = (document.getElementById('audio-target-format')?.value || 'wav').toLowerCase();
+      audioBitrate = document.getElementById('audio-bitrate')?.value || '320';
+      sampleRate = document.getElementById('audio-sample-rate')?.value || '44100';
+    } else if (cat === 'image') {
+      targetFormat = (document.getElementById('image-target-format')?.value || 'png').toLowerCase();
+      imageQuality = document.getElementById('image-quality')?.value || 95;
+      resizeW = document.getElementById('resize-width')?.value || '';
+      resizeH = document.getElementById('resize-height')?.value || '';
+    }
+
+    // Hide stage, render queue container
+    const configStage = document.getElementById('converter-config-stage');
+    const queueContainer = document.getElementById('converter-queue-container');
+    const queueList = document.getElementById('converter-queue-list');
+    const queueCountEl = document.getElementById('queue-count');
+
+    if (configStage) configStage.classList.add('hidden');
+    if (queueContainer) queueContainer.classList.remove('hidden');
+    if (queueCountEl) queueCountEl.textContent = `${filesToProcess.length}`;
+    if (queueList) queueList.innerHTML = '';
+
+    this.queue = [];
+
+    // Build Queue Items in UI
+    filesToProcess.forEach((file, idx) => {
+      const itemId = `queue-item-${idx}`;
+      const itemObj = {
+        id: itemId,
+        file: file,
+        targetFormat: targetFormat,
+        status: 'pending',
+        taskId: null,
+        downloadUrl: null,
+        downloadFilename: null
+      };
+      this.queue.push(itemObj);
+
+      const div = document.createElement('div');
+      div.className = 'queue-item';
+      div.id = itemId;
+      div.innerHTML = `
+        <div class="queue-item-header">
+          <div class="queue-item-info">
+            <span class="staged-icon" style="font-size: 18px;">${cat === 'video' ? '🎬' : (cat === 'audio' ? '🎧' : '🖼️')}</span>
+            <div>
+              <div class="queue-item-name" title="${file.name}">${file.name}</div>
+              <div class="queue-item-meta">${formatBytes(file.size)} → ${targetFormat.toUpperCase()}</div>
+            </div>
+          </div>
+          <span class="queue-status-tag pending" id="${itemId}-status-tag">PENDING</span>
+        </div>
+        <div class="queue-prog-wrap">
+          <div class="queue-prog-head">
+            <span class="queue-prog-stage" id="${itemId}-stage">Waiting in queue...</span>
+            <span class="queue-prog-pct" id="${itemId}-pct">0%</span>
+          </div>
+          <div class="rail"><div class="fill" id="${itemId}-fill" style="width: 0%;"></div></div>
+        </div>
+        <div class="queue-item-actions" id="${itemId}-actions" style="display: none;">
+          <a class="btn-neon btn-sm" id="${itemId}-dl-btn" href="#" download>💾 Download ${targetFormat.toUpperCase()}</a>
+        </div>
+      `;
+      if (queueList) queueList.appendChild(div);
+    });
+
+    // Process Queue sequentially or in small parallel batches
+    for (const item of this.queue) {
+      await this.processQueueItem(item, {
+        targetFormat,
+        videoCodec,
+        crf,
+        gpuAccel,
+        audioBitrate,
+        sampleRate,
+        imageQuality,
+        resizeW,
+        resizeH
+      });
+    }
+
+    // Check if any completed to show "Download All"
+    const completedCount = this.queue.filter(q => q.status === 'done').length;
+    const dlAllBtn = document.getElementById('btn-dl-all-queue');
+    if (dlAllBtn && completedCount > 1) {
+      dlAllBtn.style.display = 'inline-block';
+    }
+  },
+
+  async processQueueItem(item, opts) {
+    const itemEl = document.getElementById(item.id);
+    const tagEl = document.getElementById(`${item.id}-status-tag`);
+    const stageEl = document.getElementById(`${item.id}-stage`);
+    const pctEl = document.getElementById(`${item.id}-pct`);
+    const fillEl = document.getElementById(`${item.id}-fill`);
+    const actionsEl = document.getElementById(`${item.id}-actions`);
+    const dlBtn = document.getElementById(`${item.id}-dl-btn`);
+
+    if (itemEl) itemEl.className = 'queue-item processing';
+    if (tagEl) {
+      tagEl.textContent = 'PROCESSING';
+      tagEl.className = 'queue-status-tag processing';
+    }
+    if (stageEl) stageEl.textContent = 'Uploading media to engine...';
+
+    const formData = new FormData();
+    formData.append('file', item.file);
+    formData.append('target_format', opts.targetFormat);
+    formData.append('video_codec', opts.videoCodec);
+    formData.append('crf', opts.crf);
+    formData.append('gpu_accel', opts.gpuAccel ? 'true' : 'false');
+    formData.append('audio_bitrate', opts.audioBitrate);
+    formData.append('sample_rate', opts.sampleRate);
+    formData.append('image_quality', opts.imageQuality);
+    if (opts.resizeW) formData.append('resize_w', opts.resizeW);
+    if (opts.resizeH) formData.append('resize_h', opts.resizeH);
+
+    try {
+      const res = await fetch(`${CFG.BASE}/api/convert/process`, {
+        method: 'POST',
+        body: formData
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `Upload failed with status ${res.status}`);
+      }
+
+      const data = await res.json();
+      if (!data.task_id) throw new Error(data.error || 'Server did not return a valid task_id.');
+
+      item.taskId = data.task_id;
+
+      // Track Progress via Server-Sent Events (SSE) with Polling Fallback
+      await this.streamTaskProgress(item, data.task_id);
+
+    } catch (err) {
+      item.status = 'error';
+      if (itemEl) itemEl.className = 'queue-item error';
+      if (tagEl) {
+        tagEl.textContent = 'ERROR';
+        tagEl.className = 'queue-status-tag error';
+      }
+      if (stageEl) stageEl.textContent = err.message || 'Processing failed.';
+      notify(`Conversion failed: ${err.message}`, 'error');
+    }
+  },
+
+  streamTaskProgress(item, taskId) {
+    return new Promise((resolve) => {
+      const itemEl = document.getElementById(item.id);
+      const tagEl = document.getElementById(`${item.id}-status-tag`);
+      const stageEl = document.getElementById(`${item.id}-stage`);
+      const pctEl = document.getElementById(`${item.id}-pct`);
+      const fillEl = document.getElementById(`${item.id}-fill`);
+      const actionsEl = document.getElementById(`${item.id}-actions`);
+      const dlBtn = document.getElementById(`${item.id}-dl-btn`);
+
+      let resolved = false;
+      let sseSource = null;
+
+      const finishSuccess = (taskData) => {
+        if (resolved) return;
+        resolved = true;
+        if (sseSource) sseSource.close();
+
+        item.status = 'done';
+        const dlUrl = taskData.result_url || taskData.download_url || `/download/${taskId}/${taskData.filename || 'converted'}`;
+        item.downloadUrl = `${CFG.BASE}${dlUrl}`;
+        item.downloadFilename = taskData.filename || 'converted_file';
+
+        if (itemEl) itemEl.className = 'queue-item done';
+        if (tagEl) {
+          tagEl.textContent = 'DONE';
+          tagEl.className = 'queue-status-tag done';
+        }
+        if (stageEl) stageEl.textContent = 'Ready for Download ✓';
+        if (pctEl) pctEl.textContent = '100%';
+        if (fillEl) fillEl.style.width = '100%';
+
+        if (dlBtn) {
+          dlBtn.href = item.downloadUrl;
+          dlBtn.download = item.downloadFilename;
+          dlBtn.onclick = (e) => {
+            setTimeout(() => {
+              fetch(`${CFG.BASE}/api/convert/cleanup/${taskId}`, { method: 'POST' }).catch(() => {});
+            }, 2000);
+          };
+        }
+        if (actionsEl) actionsEl.style.display = 'flex';
+
+        notify(`Completed: ${taskData.filename || item.file.name}`);
+        resolve();
+      };
+
+      const finishError = (errorMsg) => {
+        if (resolved) return;
+        resolved = true;
+        if (sseSource) sseSource.close();
+
+        item.status = 'error';
+        if (itemEl) itemEl.className = 'queue-item error';
+        if (tagEl) {
+          tagEl.textContent = 'ERROR';
+          tagEl.className = 'queue-status-tag error';
+        }
+        if (stageEl) stageEl.textContent = errorMsg || 'Transcoding error.';
+        notify(`Error on ${item.file.name}: ${errorMsg}`, 'error');
+        resolve();
+      };
+
+      // Connect SSE
+      try {
+        sseSource = new EventSource(`${CFG.BASE}/api/status/stream/${taskId}`);
+
+        sseSource.onmessage = (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            const pct = data.progress || 0;
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            if (pctEl) pctEl.textContent = `${pct}%`;
+            if (data.stage && stageEl) stageEl.textContent = data.stage;
+
+            if (data.status === 'done') {
+              finishSuccess(data);
+            } else if (data.status === 'error') {
+              finishError(data.error);
+            }
+          } catch (err) {
+            console.error('SSE JSON parse error:', err);
+          }
+        };
+
+        sseSource.onerror = () => {
+          // If SSE connection fails, fall back to interval polling
+          if (sseSource) sseSource.close();
+          this.pollTaskFallback(taskId, (progressData) => {
+            const pct = progressData.progress || 0;
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            if (pctEl) pctEl.textContent = `${pct}%`;
+            if (progressData.stage && stageEl) stageEl.textContent = progressData.stage;
+
+            if (progressData.status === 'done') {
+              finishSuccess(progressData);
+            } else if (progressData.status === 'error') {
+              finishError(progressData.error);
+            }
+          });
+        };
+      } catch (err) {
+        // Direct polling fallback
+        this.pollTaskFallback(taskId, (progressData) => {
+          if (progressData.status === 'done') finishSuccess(progressData);
+          else if (progressData.status === 'error') finishError(progressData.error);
+        });
+      }
+    });
+  },
+
+  pollTaskFallback(taskId, onUpdate) {
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`${CFG.BASE}/api/status/${taskId}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        onUpdate(data);
+        if (data.status === 'done' || data.status === 'error') {
+          clearInterval(timer);
+        }
+      } catch (err) {
+        console.error('Task polling error:', err);
+      }
+    }, 3000);
+  },
+
+  downloadAllCompleted() {
+    const doneItems = this.queue.filter(q => q.status === 'done' && q.downloadUrl);
+    doneItems.forEach((item, idx) => {
+      setTimeout(() => {
+        const a = document.createElement('a');
+        a.href = item.downloadUrl;
+        a.download = item.downloadFilename || 'converted_media';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        if (item.taskId) {
+          setTimeout(() => {
+            fetch(`${CFG.BASE}/api/convert/cleanup/${item.taskId}`, { method: 'POST' }).catch(() => {});
+          }, 3000);
+        }
+      }, idx * 600);
+    });
+  }
+};
+
+// Global backward-compatible initializer
+function initConverterView() {
+  MediaConverterUI.init();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    MediaConverterUI.init();
+    NeuralVoiceUI.init();
+  });
+} else {
+  MediaConverterUI.init();
+  NeuralVoiceUI.init();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   14. NEURAL VOICE STUDIO CONTROLLER (VoiceStudio Headless Engine)
+═══════════════════════════════════════════════════════════════════════════════ */
+window.NeuralVoiceUI = {
+  mode: 'design',
+  selectedPreset: 'saudi_warm',
+  refAudioFile: null,
+  activeTaskId: null,
+  eventSource: null,
+  audioPlayer: null,
+  isPlaying: false,
+
+  presetsData: {
+    saudi_warm: {
+      name: "Saudi Warm Pro",
+      lang: "ar",
+      instruct: "Warm, confident Gulf Arabic male voice with professional broadcaster pacing and natural resonance",
+      speed: 1.0,
+      dsp: "broadcast"
+    },
+    saudi_female_energetic: {
+      name: "Saudi Dynamic Narrator",
+      lang: "ar",
+      instruct: "Energetic, clear Gulf Arabic female narrator, engaging marketing tone with crisp articulation",
+      speed: 1.05,
+      dsp: "podcast"
+    },
+    british_documentary: {
+      name: "British Documentary Master",
+      lang: "en",
+      instruct: "Deep, calm British male voice with rich baritone timbre and authoritative documentary pacing",
+      speed: 0.95,
+      dsp: "broadcast"
+    },
+    us_podcast_host: {
+      name: "US Casual Podcast Host",
+      lang: "en",
+      instruct: "Friendly, expressive American female voice with warm conversational tone and natural micro-pauses",
+      speed: 1.0,
+      dsp: "podcast"
+    },
+    movie_trailer: {
+      name: "Cinematic Movie Trailer",
+      lang: "en",
+      instruct: "Gravelly, ultra-deep dramatic male voice, intense cinematic theatrical trailer delivery",
+      speed: 0.9,
+      dsp: "broadcast"
+    },
+    calm_meditation: {
+      name: "Zen Meditation Guide",
+      lang: "en",
+      instruct: "Gentle, soothing soft-spoken female voice with gentle breathing cadence and tranquil warmth",
+      speed: 0.85,
+      dsp: "crisp"
+    }
+  },
+
+  sampleScripts: {
+    ar: "مرحباً بكم في إيثرفلو أو إس. النظام الإبداعي العصبي الأقوى لمعالجة وتوليد الوسائط الرقمية بدقة سينمائية استثنائية.",
+    en: "Welcome to AetherFlow OS. The next-generation neural creative suite for high-end audio engineering, zero-shot voice cloning, and broadcast post-production."
+  },
+
+  init() {
+    this.setupDropzone();
+    this.audioPlayer = new Audio();
+    this.audioPlayer.addEventListener('timeupdate', () => this.onTimeUpdate());
+    this.audioPlayer.addEventListener('ended', () => this.onAudioEnded());
+  },
+
+  setupDropzone() {
+    const dz = $('nv-ref-dropzone');
+    if (!dz) return;
+
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt => {
+      dz.addEventListener(evt, e => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    });
+
+    ['dragenter', 'dragover'].forEach(evt => {
+      dz.addEventListener(evt, () => dz.classList.add('dragover'));
+    });
+
+    ['dragleave', 'drop'].forEach(evt => {
+      dz.addEventListener(evt, () => dz.classList.remove('dragover'));
+    });
+
+    dz.addEventListener('drop', e => {
+      const files = e.dataTransfer.files;
+      if (files && files.length > 0) {
+        this.onRefAudioSelected(files[0]);
+      }
+    });
+
+    dz.addEventListener('click', (e) => {
+      if (e.target.tagName !== 'BUTTON') {
+        const inp = $('nv-ref-input');
+        if (inp) inp.click();
+      }
+    });
+  },
+
+  setMode(mode) {
+    this.mode = mode;
+    const tabDesign = $('nv-tab-design');
+    const tabClone = $('nv-tab-clone');
+    const panelDesign = $('nv-panel-design');
+    const panelClone = $('nv-panel-clone');
+
+    if (mode === 'design') {
+      if (tabDesign) tabDesign.classList.add('active');
+      if (tabClone) tabClone.classList.remove('active');
+      if (panelDesign) panelDesign.classList.remove('hidden');
+      if (panelClone) panelClone.classList.add('hidden');
+    } else {
+      if (tabDesign) tabDesign.classList.remove('active');
+      if (tabClone) tabClone.classList.add('active');
+      if (panelDesign) panelDesign.classList.add('hidden');
+      if (panelClone) panelClone.classList.remove('hidden');
+    }
+  },
+
+  onScriptInput(text) {
+    const charSpan = $('nv-char-count');
+    if (!charSpan) return;
+    const trimmed = (text || '').trim();
+    const chars = trimmed.length;
+    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+    charSpan.textContent = `${chars} characters · ~${words} words`;
+  },
+
+  selectPreset(presetId) {
+    this.selectedPreset = presetId;
+    document.querySelectorAll('.preset-chip').forEach(c => {
+      c.classList.toggle('active', c.dataset.id === presetId);
+    });
+
+    const data = this.presetsData[presetId];
+    if (data) {
+      const instructInp = $('nv-instruct-input');
+      const badge = $('nv-preset-badge');
+      const langSel = $('nv-language');
+      const dspSel = $('nv-dsp-preset');
+      const speedInp = $('nv-speed');
+
+      if (instructInp) instructInp.value = data.instruct;
+      if (badge) badge.textContent = data.name;
+      if (langSel && data.lang) langSel.value = data.lang;
+      if (dspSel && data.dsp) dspSel.value = data.dsp;
+      if (speedInp && data.speed) {
+        speedInp.value = data.speed;
+        this.updateSpeedVal(data.speed);
+      }
+    }
+  },
+
+  loadSampleScript() {
+    const lang = ($('nv-language') && $('nv-language').value) || 'Auto';
+    const sample = (lang === 'ar') ? this.sampleScripts.ar : this.sampleScripts.en;
+    const textarea = $('nv-script-text');
+    if (textarea) {
+      textarea.value = sample;
+      this.onScriptInput(sample);
+      notify('Sample script loaded into editor', 'info');
+    }
+  },
+
+  onRefAudioSelected(file) {
+    if (!file) return;
+
+    // Validate audio file type and extension
+    const validAudioRegex = /\.(wav|mp3|m4a|ogg|flac|aac)$/i;
+    const isAudioType = file.type && file.type.startsWith('audio/');
+    const isAudioExt = validAudioRegex.test(file.name);
+
+    if (!isAudioType && !isAudioExt) {
+      notify('Please select a valid audio file (.wav, .mp3, .m4a, .ogg, .flac)', 'error');
+      return;
+    }
+
+    this.refAudioFile = file;
+    const title = $('nv-ref-title');
+    const filename = $('nv-ref-filename');
+    const previewBox = $('nv-ref-preview-box') || $('ref-audio-preview');
+    const audioPlayer = $('nv-ref-audio-player') || $('ref-audio-player');
+    const clearBtn = $('nv-ref-clear-btn');
+    const browseBtn = $('nv-ref-browse-btn');
+
+    if (title) title.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+    if (filename) filename.textContent = file.name;
+    if (previewBox) {
+      previewBox.classList.remove('hidden');
+      previewBox.style.display = 'flex';
+    }
+    if (clearBtn) clearBtn.style.display = 'inline-block';
+    if (browseBtn) browseBtn.style.display = 'none';
+
+    // Safe ObjectURL assignment with automatic memory revocation
+    if (audioPlayer) {
+      if (this._refAudioUrl) {
+        URL.revokeObjectURL(this._refAudioUrl);
+        this._refAudioUrl = null;
+      }
+      const audioUrl = URL.createObjectURL(file);
+      this._refAudioUrl = audioUrl;
+      audioPlayer.src = audioUrl;
+
+      // Revoke once media data has been buffered into memory
+      const revokeAfterLoad = () => {
+        if (this._refAudioUrl === audioUrl) {
+          URL.revokeObjectURL(audioUrl);
+          this._refAudioUrl = null;
+        }
+      };
+      audioPlayer.onloadeddata = revokeAfterLoad;
+      audioPlayer.onerror = revokeAfterLoad;
+    }
+    notify(`Voice reference "${file.name}" staged successfully`, 'info');
+  },
+
+  clearRefAudio() {
+    this.refAudioFile = null;
+    if (this._refAudioUrl) {
+      URL.revokeObjectURL(this._refAudioUrl);
+      this._refAudioUrl = null;
+    }
+    const inp = $('nv-ref-input');
+    if (inp) inp.value = '';
+    const title = $('nv-ref-title');
+    const previewBox = $('nv-ref-preview-box') || $('ref-audio-preview');
+    const audioPlayer = $('nv-ref-audio-player') || $('ref-audio-player');
+    const clearBtn = $('nv-ref-clear-btn');
+    const browseBtn = $('nv-ref-browse-btn');
+
+    if (title) title.textContent = 'Drop Reference Voice Sample Here';
+    if (previewBox) {
+      previewBox.classList.add('hidden');
+      previewBox.style.display = 'none';
+    }
+    if (clearBtn) clearBtn.style.display = 'none';
+    if (browseBtn) browseBtn.style.display = 'inline-block';
+    if (audioPlayer) {
+      audioPlayer.pause();
+      audioPlayer.removeAttribute('src');
+      audioPlayer.load();
+    }
+  },
+
+  updateSpeedVal(val) {
+    const el = $('nv-speed-val');
+    if (el) el.textContent = `${parseFloat(val).toFixed(2)}x`;
+  },
+
+  updateStepsVal(val) {
+    const el = $('nv-steps-val');
+    if (el) {
+      const intVal = parseInt(val, 10);
+      let note = 'Optimal';
+      if (intVal <= 12) note = 'Fast';
+      else if (intVal >= 28) note = 'Studio Master';
+      el.textContent = `${intVal} Steps (${note})`;
+    }
+  },
+
+  updateGuidanceVal(val) {
+    const el = $('nv-guidance-val');
+    if (el) el.textContent = parseFloat(val).toFixed(1);
+  },
+
+  async startGeneration() {
+    const scriptText = ($('nv-script-text') && $('nv-script-text').value) || '';
+    if (!scriptText.trim()) {
+      notify('Please enter a speech script to synthesize', 'error');
+      $('nv-script-text').focus();
+      return;
+    }
+
+    if (this.mode === 'clone' && !this.refAudioFile) {
+      notify('Please upload a reference voice audio clip for cloning', 'error');
+      return;
+    }
+
+    const btn = $('nv-generate-btn');
+    if (btn) btn.disabled = true;
+
+    // Show Progress Bar
+    const prog = $('nv-prog');
+    const fill = $('nv-fill');
+    const stage = $('nv-stage');
+    const pct = $('nv-pct');
+    const statusText = $('nv-status-text');
+    const resultCard = $('nv-result-card');
+
+    if (resultCard) resultCard.style.display = 'none';
+    if (prog) prog.style.display = 'block';
+    if (fill) fill.style.width = '5%';
+    if (stage) stage.textContent = 'Preparing Request…';
+    if (pct) pct.textContent = '5%';
+    if (statusText) statusText.textContent = 'Connecting to Neural Speech Engine…';
+
+    try {
+      const formData = new FormData();
+      formData.append('text', scriptText.trim());
+      formData.append('language', ($('nv-language') && $('nv-language').value) || 'Auto');
+      formData.append('speed', ($('nv-speed') && $('nv-speed').value) || '1.0');
+      formData.append('num_step', ($('nv-steps') && $('nv-steps').value) || '16');
+      formData.append('guidance_scale', ($('nv-guidance') && $('nv-guidance').value) || '2.0');
+      formData.append('effect_preset', ($('nv-dsp-preset') && $('nv-dsp-preset').value) || 'broadcast');
+
+      if (this.mode === 'design') {
+        const instruct = ($('nv-instruct-input') && $('nv-instruct-input').value) || '';
+        if (instruct) formData.append('instruct', instruct);
+      } else {
+        if (this.refAudioFile) {
+          formData.append('ref_audio', this.refAudioFile);
+        }
+        const refText = ($('nv-ref-text-input') && $('nv-ref-text-input').value) || '';
+        if (refText) formData.append('ref_text', refText);
+      }
+
+      const res = await fetch(`${CFG.BASE}/api/neural-voice/generate`, {
+        method: 'POST',
+        body: formData
+      });
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `Server responded with status ${res.status}`);
+      }
+
+      const data = await res.json();
+      const taskId = data.task_id;
+      this.activeTaskId = taskId;
+
+      // Connect to SSE stream for real-time progress
+      this.listenToSSE(taskId);
+
+    } catch (err) {
+      console.error('Neural voice generation error:', err);
+      notify(`Synthesis Failed: ${err.message}`, 'error');
+      if (prog) prog.style.display = 'none';
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  listenToSSE(taskId) {
+    if (this.eventSource) {
+      this.eventSource.close();
+      this.eventSource = null;
+    }
+
+    const fill = $('nv-fill');
+    const stage = $('nv-stage');
+    const pct = $('nv-pct');
+    const statusText = $('nv-status-text');
+    const btn = $('nv-generate-btn');
+
+    const sseUrl = `${CFG.BASE}/api/status/stream/${taskId}`;
+    const es = new EventSource(sseUrl);
+    this.eventSource = es;
+
+    es.onmessage = (e) => {
+      try {
+        const d = JSON.parse(e.data);
+        if (fill) fill.style.width = `${d.progress || 0}%`;
+        if (pct) pct.textContent = `${d.progress || 0}%`;
+        if (stage && d.stage) stage.textContent = d.stage;
+        if (statusText && (d.status_text || d.stage)) statusText.textContent = d.status_text || d.stage;
+
+        if (d.status === 'done') {
+          es.close();
+          this.eventSource = null;
+          if (btn) btn.disabled = false;
+          this.onGenerationSuccess(d);
+        } else if (d.status === 'error') {
+          es.close();
+          this.eventSource = null;
+          if (btn) btn.disabled = false;
+          notify(`Synthesis error: ${d.error || 'Unknown failure'}`, 'error');
+        }
+      } catch (err) {
+        console.error('SSE JSON error:', err);
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      this.eventSource = null;
+      // Fallback polling
+      this.pollFallback(taskId);
+    };
+  },
+
+  pollFallback(taskId) {
+    let consecutiveErrors = 0;
+    const pollInterval = CFG.FALLBACK_POLL || 3000;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`${CFG.BASE}/api/status/${taskId}`, { signal: AbortSignal.timeout(4500) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const d = await res.json();
+        consecutiveErrors = 0;
+        
+        const fill = $('nv-fill');
+        const stage = $('nv-stage');
+        const pct = $('nv-pct');
+        const statusText = $('nv-status-text');
+        const btn = $('nv-generate-btn');
+
+        if (fill) fill.style.width = `${d.progress || 0}%`;
+        if (pct) pct.textContent = `${d.progress || 0}%`;
+        if (stage && d.stage) stage.textContent = d.stage;
+        if (statusText && (d.status_text || d.stage)) statusText.textContent = d.status_text || d.stage;
+
+        if (d.status === 'done') {
+          clearInterval(timer);
+          if (btn) btn.disabled = false;
+          this.onGenerationSuccess(d);
+        } else if (d.status === 'error') {
+          clearInterval(timer);
+          if (btn) btn.disabled = false;
+          notify(`Synthesis error: ${d.error || 'Unknown failure'}`, 'error');
+        }
+      } catch (e) {
+        consecutiveErrors++;
+        console.error(`Neural voice polling error (attempt ${consecutiveErrors}):`, e);
+        if (consecutiveErrors >= 6) {
+          clearInterval(timer);
+          const btn = $('nv-generate-btn');
+          if (btn) btn.disabled = false;
+          notify('Server connection lost during neural voice synthesis', 'error');
+        }
+      }
+    }, pollInterval);
+  },
+
+  onGenerationSuccess(taskData) {
+    const prog = $('nv-prog');
+    if (prog) prog.style.display = 'none';
+
+    const resultCard = $('nv-result-card');
+    const dlBtn = $('nv-download-btn');
+    const durBadge = $('nv-res-dur');
+    const devBadge = $('nv-res-dev');
+    const audioLabel = $('nv-audio-label');
+
+    const downloadUrl = taskData.download_url || `${CFG.BASE}/download/${this.activeTaskId}/${taskData.result_file}`;
+    
+    if (dlBtn) {
+      dlBtn.href = downloadUrl;
+      dlBtn.download = taskData.result_file || 'neural_speech.wav';
+    }
+
+    if (durBadge) durBadge.textContent = `${taskData.duration || 0}s Duration`;
+    if (devBadge) devBadge.textContent = taskData.device ? `${taskData.device.toUpperCase()}` : 'Neural Core';
+    if (audioLabel) audioLabel.textContent = taskData.result_file || 'Neural Master Audio';
+
+    if (resultCard) {
+      resultCard.style.display = 'block';
+      resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // Setup player
+    if (this.audioPlayer) {
+      this.audioPlayer.src = downloadUrl;
+      this.audioPlayer.load();
+    }
+
+    notify('✨ Neural Speech Synthesis Completed Successfully!', 'info');
+  },
+
+  togglePlay() {
+    if (!this.audioPlayer || !this.audioPlayer.src) return;
+    const playBtn = $('nv-play-btn');
+
+    if (this.isPlaying) {
+      this.audioPlayer.pause();
+      this.isPlaying = false;
+      if (playBtn) playBtn.textContent = '▶';
+    } else {
+      this.audioPlayer.play().then(() => {
+        this.isPlaying = true;
+        if (playBtn) playBtn.textContent = '⏸';
+      }).catch(err => {
+        console.error('Playback error:', err);
+      });
+    }
+  },
+
+  onTimeUpdate() {
+    if (!this.audioPlayer) return;
+    const cur = this.audioPlayer.currentTime || 0;
+    const dur = this.audioPlayer.duration || 0;
+
+    const fill = $('nv-seek-fill');
+    const thumb = $('nv-seek-thumb');
+    const timeEl = $('nv-audio-time');
+
+    if (dur > 0) {
+      const pct = (cur / dur) * 100;
+      if (fill) fill.style.width = `${pct}%`;
+      if (thumb) thumb.style.left = `${pct}%`;
+    }
+
+    if (timeEl) {
+      timeEl.textContent = `${this.fmtTime(cur)} / ${this.fmtTime(dur)}`;
+    }
+  },
+
+  onAudioEnded() {
+    this.isPlaying = false;
+    const playBtn = $('nv-play-btn');
+    if (playBtn) playBtn.textContent = '▶';
+    const fill = $('nv-seek-fill');
+    const thumb = $('nv-seek-thumb');
+    if (fill) fill.style.width = '0%';
+    if (thumb) thumb.style.left = '0%';
+  },
+
+  onSeek(e) {
+    if (!this.audioPlayer || !this.audioPlayer.duration) return;
+    const rail = $('nv-seek-rail');
+    if (!rail) return;
+    const rect = rail.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const pct = Math.max(0, Math.min(1, clickX / rect.width));
+    this.audioPlayer.currentTime = pct * this.audioPlayer.duration;
+  },
+
+  setVolume(val) {
+    if (this.audioPlayer) {
+      this.audioPlayer.volume = val / 100.0;
+    }
+    const volVal = $('nv-vol-val');
+    if (volVal) volVal.textContent = `${val}%`;
+  },
+
+  fmtTime(secs) {
+    if (!secs || isNaN(secs)) return '00:00';
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  },
+
+  resetStudio() {
+    if (this.audioPlayer) {
+      this.audioPlayer.pause();
+      this.isPlaying = false;
+    }
+    const resultCard = $('nv-result-card');
+    if (resultCard) resultCard.style.display = 'none';
+    const playBtn = $('nv-play-btn');
+    if (playBtn) playBtn.textContent = '▶';
+    const fill = $('nv-seek-fill');
+    const thumb = $('nv-seek-thumb');
+    if (fill) fill.style.width = '0%';
+    if (thumb) thumb.style.left = '0%';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+};
+
+
+
+

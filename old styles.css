@@ -1,5 +1,5 @@
 /*
-  AETHERFLOW OS v5.0 — AZZRK BETA
+  AETHERFLOW OS v5.0 — BETA
   Theme  : Cyber-Glassmorphism  ⬛ #020205 + ⬜ #00ffff
   Author : Amr Mohamed Mahmoud
 */
@@ -43,30 +43,56 @@ button, a, input, textarea, select, [role="button"], [role="tab"], [role="menuit
 input[type="text"], input[type="url"], input[type="password"], input[type="email"], input[type="number"], textarea { cursor: text; }
 canvas, #clean-plate-canvas { cursor: crosshair; }
 
-/* ─── Utility: Hidden ─────────────────────────────────────────── */
+/* ---- Utility: Hidden ---------------------------------------------------- */
 .hidden { display: none !important; }
 
 #cursor-dot {
-  position: fixed; width: 6px; height: 6px;
-  background: var(--acc); border-radius: 50%;
-  pointer-events: none; z-index: 10000;
-  transform: translate(-50%,-50%);
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px; /* نصف الارتفاع لتوسيط المؤشر بدقة دون التعارض مع JS */
+  margin-left: -3px; /* نصف العرض */
+  background: var(--acc);
+  border-radius: 50%;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  z-index: 10000;
   box-shadow: 0 0 12px var(--acc), 0 0 24px var(--acc-glow);
-  transition: width .1s var(--ease), height .1s var(--ease);
+  will-change: transform;
+  transition: opacity 0.2s ease, background-color 0.2s ease;
 }
+
 #cursor-ring {
-  position: fixed; width: 34px; height: 34px;
-  border: 1.5px solid var(--acc-glow); border-radius: 50%;
-  pointer-events: none; z-index: 9999;
-  transform: translate(-50%,-50%);
-  transition: width .25s var(--ease), height .25s var(--ease), border-color .25s, background .25s;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 34px;
+  margin-top: -17px; /* نصف القطر للتوسيط الدقيق */
+  margin-left: -17px;
+  border: 1.5px solid var(--acc-glow);
+  border-radius: 50%;
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  z-index: 9999;
+  will-change: transform;
+  transition: border-color 0.25s, background-color 0.25s, transform 0.25s var(--ease);
 }
+
 #cursor-ring.hovered {
-  width: 60px; height: 60px;
   border-color: var(--acc);
-  background: rgba(0,255,255,0.06);
+  background-color: rgba(0, 255, 255, 0.06);
+  /* تكبير الحلقة باستخدام scale بدلاً من width/height لمنع تقطيع الشاشة */
+  transform: scale(1.76);
 }
-#cursor-ring.bursting { animation: ring-burst .4s var(--ease) forwards; }
+
+#cursor-ring.bursting {
+  animation: ring-burst 0.4s var(--ease) forwards;
+}
 
 @keyframes ring-burst {
   0%   { transform: translate(-50%,-50%) scale(1);   border-color: var(--acc);     box-shadow: 0 0 0 transparent; }

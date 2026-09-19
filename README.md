@@ -1,6 +1,6 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/google/material-design-icons/master/symbols/web/brightness_empty/materialsymbolsoutlined/brightness_empty_48px.svg" width="120" alt="Logo">
-  <h1>AetherFlow OS v5.0 <br> <i>Azzrk Elite Edition</i></h1>
+  <h1>AetherFlow OS</h1>
   <p>The Ultimate Cyber-Glassmorphism Neural Production Suite.</p>
 </div>
 
@@ -8,35 +8,35 @@
 
 ## 🚀 Features
 
-**AetherFlow OS** merges extreme AI automation with a luxury user experience, built specifically for the Azzrk Creative Team.
+**AetherFlow OS** merges extreme AI automation with a luxury workstation user experience, created and developed by **Amr Mohamed Mahmoud**.
 
 ### 1. Kinetic & Batch Alpha
-- **Zero-Fringe Matting:** Frame-by-frame background removal using `rembg` (U2-Net) over `ONNXRuntime-GPU`. 
-- **Format Support:** Transparent WEBM (VP9), GIF, and Bulk Image processing.
+- **Zero-Fringe Matting:** Frame-by-frame background removal using `rembg` (U2-Net) over `ONNXRuntime`. 
+- **Format Support:** Transparent WEBM, GIF, and Bulk Image processing.
 
 ### 2. Aether Upscale
-- **CUDA-Powered Real-ESRGAN:** Instantly upscale any image 4x its original resolution using PyTorch hardware acceleration.
+- **CUDA-Powered Real-ESRGAN:** Upscale images 4x resolution using PyTorch hardware acceleration (with CPU fallback).
 
 ### 3. Aether Clean-Plate
-- **LAMA Inpainting:** An interactive HTML5 canvas allows you to paint over unwanted objects, seamlessly reconstructing the background instantly.
+- **Canvas Inpainting:** Interactive HTML5 canvas for background reconstruction using OpenCV TELEA/NS inpainting algorithms.
 
 ### 4. Sonic Edit
-- **Neural Silence Removal:** Broadcast-ready audio with precision millisecond-level crossfading using `pydub`. 
+- **Neural Silence Removal:** Broadcast-ready audio with precision millisecond-level crossfading using `pydub` and `audioop-lts`. 
 
 ### 5. Aether Transcribe
-- **Whisper large-v3:** Hyper-accurate, Saudi-dialect optimized transcription using `faster-whisper` on `float16` CUDA.
+- **Whisper Speech-to-Text:** Accurate transcription using OpenAI Whisper (`openai-whisper` engine).
 
-### 6. Media Fetcher
-- **yt-dlp Engine:** Fetch high-res media (Video & Audio) and thumbnails from over 1,000+ platforms dynamically.
+### 6. Universal Media Downloader
+- **yt-dlp Engine:** Fetch high-res media (Video & Audio) and thumbnails from 1,000+ platforms dynamically with quality downgrades and trim options.
 
 ### 7. Omni-Campaign
-- **Real Gemini 1.5 Flash Integration:** Bridge your transcripts directly to the Google Generative AI API to spin up 3 contextual, Saudi-targeted social media posts for Instagram, LinkedIn, and X.
+- **Gemini AI Integration:** Transform transcripts into contextual social media posts for Instagram, LinkedIn, and X via Google Generative AI API (when configured).
 
 ## 💎 UI/UX & Hardware Optimization
-- **Cyber-Glassmorphism:** Dark `#020205` theme with frosted glass panels, neon cyan `#00ffff` glow effects, and buttery 60fps physics (`cubic-bezier(0.23, 1, 0.32, 1)`).
-- **Toast Notifications:** Zero native `alert()` boxes. All system feedback flows through dynamic toast popups.
-- **Lazy Loading:** Massive ML models are lazy-loaded, ensuring the server boots in under 1 second. 
-- **Memory Management:** `torch.cuda.empty_cache()` and strict garbage collection guarantee zero VRAM leakage post-task.
+- **Cyber-Glassmorphism:** Dark `#020205` theme with frosted glass panels, neon cyan `#00ffff` glow effects, and smooth physics.
+- **Toast Notifications:** Dynamic non-blocking toast notifications.
+- **Lazy Loading:** ML models lazy-loaded on request to ensure sub-second startup.
+- **Memory Management:** Garbage collection and memory safety post-task execution.
 
 ## 🛠️ Architecture
 ```mermaid
@@ -47,21 +47,21 @@ graph TD;
   ThreadPool --> U2Net[Kinetic/Batch Alpha];
   ThreadPool --> RealESRGAN[Aether Upscale];
   ThreadPool --> Whisper[Transcribe];
-  ThreadPool --> LAMA[Clean-Plate];
+  ThreadPool --> CleanPlate[Clean-Plate];
+  ThreadPool --> MediaFetcher[Universal Media Downloader];
   ThreadPool --> Gemini[Omni-Campaign];
   Gemini -->|JSON Response| UI;
 ```
 
 ## ⚙️ Installation & Boot
-Launch effortlessly via the new `AetherFlow_Launcher.bat`.
+Launch effortlessly via `AETHERFLOW_RUN.bat`.
 ```bat
-AetherFlow_Launcher.bat
+AETHERFLOW_RUN.bat
 ```
-The script will silently verify your environment, dynamically navigate to the root directory, install any missing heavy dependencies (`google-generativeai`, `onnxruntime-gpu`, etc.), and instantly boot the local API server.
+The script will verify your Python environment, create a virtual environment if needed, install dependencies, launch the Flask API server, and open `http://127.0.0.1:5000`.
 
-## 👤 Credits
-- **Lead Software Engineer:** Amr Mohamed Mahmoud
-- **Team Leader:** Yousef Hegazy
-- **Chief Executive:** Mustafa Fawzy
+## 👤 Author & Developer
+- **Owner & Developer:** Amr Mohamed Mahmoud
+- **GitHub:** [AMR-MOHAMED0](https://github.com/AMR-MOHAMED0)
 
-*Engineered with passion for the Azzrk Creative Team. v5.0 Elite Edition.*
+*Engineered with passion by Amr Mohamed Mahmoud.*

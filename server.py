@@ -1,8 +1,6 @@
 """
-AetherFlow OS v5.0  |  server.py
-Lead Software Engineer : Amr Mohamed Mahmoud
-Team Leader           : Yousef Hegazy
-Chief                 : Mustafa Fawzy
+AetherFlow OS  |  server.py
+Author & Developer: Amr Mohamed Mahmoud
 """
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -28,6 +26,7 @@ from pathlib import Path
 
 import requests as _requests
 from flask import Flask, request, jsonify, send_file, Response
+from werkzeug.utils import secure_filename
 from PIL import Image
 
 try:
@@ -56,7 +55,47 @@ WORK_DIR = os.path.join(BASE_DIR, "temp_workspace")
 os.makedirs(WORK_DIR, exist_ok=True)
 
 TASKS: dict = {}
+_TASK_LOCK = threading.RLock()
 pool = ThreadPoolExecutor(max_workers=8)
+
+def set_task(tid: str, data: dict):
+    """Thread-safe task initialization with timestamp."""
+    with _TASK_LOCK:
+        if "_t" not in data:
+            data["_t"] = time.time()
+        TASKS[tid] = data
+        safe_copy = dict(TASKS[tid])
+    write_task_status(tid, safe_copy)
+
+def update_task(tid: str, **kwargs):
+    """Thread-safe task update with timestamp."""
+    with _TASK_LOCK:
+        if tid not in TASKS:
+            TASKS[tid] = {"_t": time.time()}
+        TASKS[tid].update(kwargs)
+        TASKS[tid]["_t"] = time.time()
+        safe_copy = dict(TASKS[tid])
+    write_task_status(tid, safe_copy)
+
+def get_task(tid: str) -> dict | None:
+    """Thread-safe task retrieval."""
+    with _TASK_LOCK:
+        t = TASKS.get(tid)
+        return dict(t) if t else None
+
+def delete_task(tid: str):
+    """Thread-safe task deletion."""
+    with _TASK_LOCK:
+        TASKS.pop(tid, None)
+
+def cleanup_expired_tasks(max_age_seconds: int = 7200):
+    """Thread-safe expired task cleanup."""
+    cutoff = time.time() - max_age_seconds
+    with _TASK_LOCK:
+        for tid in list(TASKS):
+            if TASKS[tid].get("_t", 0) < cutoff:
+                shutil.rmtree(os.path.join(WORK_DIR, tid), ignore_errors=True)
+                TASKS.pop(tid, None)
 
 # ── rembg session caching and lock ──────────────────────────────────────────
 _REMBG_SESSION = None
@@ -140,7 +179,6 @@ def _aggressive_gc(*vars_to_del):
         pass
 
 def write_task_status(tid: str, status_dict: dict):
-    TASKS.setdefault(tid, {}).update(status_dict)
     task_dir = os.path.join(WORK_DIR, tid)
     os.makedirs(task_dir, exist_ok=True)
     status_path = os.path.join(task_dir, "status.json")
@@ -154,7 +192,7 @@ def write_task_status(tid: str, status_dict: dict):
         _log("WARN", tid, f"write_task_status failed: {exc}")
 
 def _upd(tid: str, **kw):
-    write_task_status(tid, kw)
+    update_task(tid, **kw)
 
 def _cleanup_tid_dir(tid: str, keep_exts: set = None):
     if keep_exts is None:
@@ -178,11 +216,7 @@ def _cleanup_tid_dir(tid: str, keep_exts: set = None):
 def _gc_loop():
     while True:
         time.sleep(3600)
-        cutoff = time.time() - 3600
-        for tid in list(TASKS):
-            if TASKS[tid].get("_t", 0) < cutoff:
-                shutil.rmtree(os.path.join(WORK_DIR, tid), ignore_errors=True)
-                TASKS.pop(tid, None)
+        cleanup_expired_tasks(max_age_seconds=3600)
 
 threading.Thread(target=_gc_loop, daemon=True).start()
 
@@ -425,16 +459,18 @@ def _batch_worker(tid: str, idir: str):
 
 # ── 4b. Sonic Edit ─────────────────────────────────────────────────────────
 # ── 4b. Sonic Edit (Audio & Video Dual Engine) ─────────────────────────────
+# ── 4b. Sonic Edit (Audio & Video Dual Engine) ─────────────────────────────
 def _sonic_worker(tid: str, src: str, voice_tools: list,
-                  threshold_db: str, min_silence_ms: str, padding_ms: int,
-                  mode: str = 'audio', silence_action: str = 'cut'):
+                  threshold_db: str = '-35', min_silence_ms: str = '500', padding_ms: int = 150,
+                  mode: str = 'audio', silence_action: str = 'cut',
+                  outro_sec: float = 3.0):
     intermediate_files = []
     original = None
     combined = None
     try:
         odir = _tdir(tid)
         _upd(tid, stage=f"Processing {mode} track…", progress=10)
-        _log("INFO", tid, f"Sonic Edit ({mode} mode) started: action={silence_action}")
+        _log("INFO", tid, f"Sonic Edit ({mode} mode) started: action={silence_action}, thresh={threshold_db}dB, min_sil={min_silence_ms}ms, pad={padding_ms}ms, outro={outro_sec}s")
 
         try:
             from pydub import AudioSegment
@@ -450,9 +486,10 @@ def _sonic_worker(tid: str, src: str, voice_tools: list,
         thresh_db = int(threshold_db)
         dur_ms = int(min_silence_ms)
         pad_ms = int(padding_ms)
+        outro_ms = int(outro_sec * 1000) if outro_sec > 0 else 0
 
         if mode == 'video':
-            # 🎬 VIDEO STUDIO PROCESSING
+            # 🎬 VIDEO STUDIO PROCESSING (NATIVE PYDUB / FFMPEG)
             _upd(tid, stage="Extracting audio track for silence detection…", progress=15)
             temp_wav = os.path.join(odir, "_temp_voice.wav")
             intermediate_files.append(temp_wav)
@@ -466,21 +503,26 @@ def _sonic_worker(tid: str, src: str, voice_tools: list,
             total_duration_ms = len(audio_track)
             original_duration = total_duration_ms / 1000.0
 
+            detect_end_ms = max(0, total_duration_ms - outro_ms) if (outro_ms > 0 and total_duration_ms > outro_ms) else total_duration_ms
+
             # Detect non-silent ranges if silence removal is selected
-            if 'silence' in voice_tools and total_duration_ms > 1000:
+            if 'silence' in voice_tools and detect_end_ms > 500:
                 _upd(tid, stage="Detecting silence intervals in video…", progress=25)
-                raw_ranges = detect_nonsilent(audio_track, min_silence_len=dur_ms, silence_thresh=thresh_db, seek_step=10)
+                detect_track = audio_track[:detect_end_ms]
+                raw_ranges = detect_nonsilent(detect_track, min_silence_len=dur_ms, silence_thresh=thresh_db, seek_step=10)
+                if outro_ms > 0 and total_duration_ms > detect_end_ms:
+                    raw_ranges.append((detect_end_ms, total_duration_ms))
             else:
                 raw_ranges = [(0, total_duration_ms)]
 
             if not raw_ranges:
                 raw_ranges = [(0, total_duration_ms)]
 
-            # Pad & merge overlapping non-silent ranges
+            # Pad & merge overlapping non-silent ranges with Word Safety Buffer
             merged_ranges = []
             for s_ms, e_ms in raw_ranges:
                 s = max(0, s_ms - pad_ms)
-                e = min(total_duration_ms, e_ms + pad_ms)
+                e = total_duration_ms if e_ms == total_duration_ms else min(total_duration_ms, e_ms + pad_ms)
                 if merged_ranges and s <= merged_ranges[-1][1]:
                     merged_ranges[-1] = (merged_ranges[-1][0], max(merged_ranges[-1][1], e))
                 else:
@@ -521,7 +563,7 @@ def _sonic_worker(tid: str, src: str, voice_tools: list,
                 
                 new_duration = sum((seg['end'] - seg['start']) if seg['type'] == 'speech' else (seg['end'] - seg['start']) / 4.0 for seg in all_segments)
             else:
-                # Cut silent pauses completely
+                # Cut silent pauses completely (Hard cuts by default)
                 for idx, (s_ms, e_ms) in enumerate(merged_ranges):
                     s_sec = s_ms / 1000.0
                     e_sec = e_ms / 1000.0
@@ -580,28 +622,41 @@ def _sonic_worker(tid: str, src: str, voice_tools: list,
                  original_duration=original_duration, new_duration=new_duration)
 
         else:
-            # 🎧 AUDIO STUDIO PROCESSING
+            # 🎧 AUDIO STUDIO PROCESSING (LIGHTWEIGHT PYDUB / MAX BITRATE EXPORT)
             original = AudioSegment.from_file(src)
-            original_duration = len(original) / 1000.0
+            total_duration_ms = len(original)
+            original_duration = total_duration_ms / 1000.0
+
+            if outro_ms > 0 and total_duration_ms > outro_ms:
+                detect_end_ms = total_duration_ms - outro_ms
+                main_audio = original[:detect_end_ms]
+                tail_audio = original[detect_end_ms:]
+            else:
+                main_audio = original
+                tail_audio = None
 
             cleaned_src = src
             if 'silence' in voice_tools:
-                _upd(tid, stage=f"Removing audio silence (crossfade={pad_ms}ms)…", progress=20)
-                if len(original) < 1000:
-                    chunks = [original]
+                _upd(tid, stage=f"Removing audio silence (thresh={thresh_db}dB, pad={pad_ms}ms)…", progress=20)
+                if len(main_audio) < 500:
+                    chunks = [main_audio]
                 else:
                     chunks = split_on_silence(
-                        original,
+                        main_audio,
                         min_silence_len=dur_ms,
                         silence_thresh=thresh_db,
-                        keep_silence=100,
+                        keep_silence=pad_ms,  # Word Safety Buffer around speech
                     )
-                combined = chunks[0] if chunks else original
+                combined = chunks[0] if chunks else main_audio
                 for ch in chunks[1:]:
-                    combined = combined.append(ch, crossfade=pad_ms)
+                    combined = combined + ch  # Clean hard cuts without pitch shifts or forced crossfades
+                
+                if tail_audio is not None and len(tail_audio) > 0:
+                    combined = combined + tail_audio  # Clean outro splice
+
                 combined = combined.set_channels(2)
                 cleaned_path = os.path.join(odir, "_cleaned.wav")
-                combined.export(cleaned_path, format="wav")
+                combined.export(cleaned_path, format="wav")  # Lossless native WAV export
                 cleaned_src = cleaned_path
                 intermediate_files.append(cleaned_path)
 
@@ -621,7 +676,19 @@ def _sonic_worker(tid: str, src: str, voice_tools: list,
             cmd = [FFMPEG_EXE, "-y", "-threads", "0", "-i", cleaned_src]
             if filter_str:
                 cmd.extend(["-af", filter_str])
-            cmd.extend(["-codec:a", "libmp3lame", "-b:a", "320k", "-ac", "2", out_path])
+            cmd.extend(["-codec:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-ac", "2", out_path])
+
+            result = subprocess.run(cmd, capture_output=True, timeout=600)
+            if result.returncode != 0:
+                raise RuntimeError(f"FFmpeg audio export failed:\n{result.stderr.decode(errors='replace')[:500]}")
+            if not os.path.isfile(out_path):
+                raise FileNotFoundError(f"Rendered audio output not found at {out_path}")
+
+            _upd(tid, status="done", progress=100, stage="Sonic Audio Master Ready ✓",
+                 download_url=f"/download/{tid}/{out_name}", filepath=out_path,
+                 title=os.path.splitext(os.path.basename(src))[0],
+                 mode="audio",
+                 original_duration=original_duration, new_duration=new_duration)
 
             result = subprocess.run(cmd, capture_output=True, timeout=600)
             if result.returncode != 0:
@@ -646,13 +713,166 @@ def _sonic_worker(tid: str, src: str, voice_tools: list,
         _aggressive_gc(original, combined)
         _free_gpu()
 
-# ── 4c. Media Fetcher ──────────────────────────────────────────────────────
-def _quality_ceiling_fmt(ceiling: str) -> str:
-    if ceiling == "best":
-        return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
-    heights = {"2160": 2160, "1440": 1440, "1080": 1080, "720": 720}
-    h = heights.get(ceiling, 1080)
-    return f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={h}]+bestaudio/best[height<={h}]/best"
+# ── 4c. Media Fetcher Engine (Honest 2-Step Extraction & FFmpeg Stream Merging) ─
+def _format_size_str(bytes_val: int) -> str:
+    if not bytes_val or bytes_val <= 0:
+        return "Estimated Size"
+    if bytes_val >= 1024 * 1024 * 1024:
+        return f"{bytes_val / (1024*1024*1024):.2f} GB"
+    return f"{bytes_val / (1024*1024):.1f} MB"
+
+def _extract_verified_formats(info: dict) -> dict:
+    """
+    Brutally honest format analyzer:
+    Inspects physical stream manifests from yt-dlp. Gathers and deduplicates actual
+    available resolutions (4K, 1440p, 1080p, 720p, 480p) and audio streams.
+    """
+    duration = info.get("duration") or 0
+    formats = info.get("formats") or []
+    
+    video_map = {}
+    best_audio_filesize = 0
+    best_audio_tbr = 128
+    
+    # 1. Find audio stream metrics for size estimation
+    for f in formats:
+        if f.get("vcodec") == "none" and f.get("acodec") != "none":
+            sz = f.get("filesize") or f.get("filesize_approx") or 0
+            if sz > best_audio_filesize:
+                best_audio_filesize = sz
+            tbr = f.get("tbr") or f.get("abr") or 0
+            if tbr > best_audio_tbr:
+                best_audio_tbr = tbr
+                
+    if best_audio_filesize == 0 and duration > 0:
+        best_audio_filesize = int(best_audio_tbr * 1000 * duration / 8)
+
+    # 2. Extract real video streams
+    for f in formats:
+        height = f.get("height") or 0
+        vcodec = f.get("vcodec") or "none"
+        if vcodec == "none" or height <= 0:
+            continue
+            
+        bucket_height = height
+        if height >= 2160: bucket_height = 2160
+        elif height >= 1440: bucket_height = 1440
+        elif height >= 1080: bucket_height = 1080
+        elif height >= 720: bucket_height = 720
+        elif height >= 480: bucket_height = 480
+        elif height >= 360: bucket_height = 360
+        
+        existing = video_map.get(bucket_height)
+        v_size = f.get("filesize") or f.get("filesize_approx") or 0
+        if v_size == 0 and duration > 0:
+            tbr = f.get("tbr") or f.get("vbr") or (height * 3.5)
+            v_size = int(tbr * 1000 * duration / 8)
+            
+        total_estimated_size = v_size + (best_audio_filesize if f.get("acodec") == "none" else 0)
+        fps = f.get("fps") or 30
+        codec_name = "H.264" if ("avc" in vcodec.lower() or "h264" in vcodec.lower()) else ("VP9" if "vp9" in vcodec.lower() else ("AV1" if "av01" in vcodec.lower() else vcodec.split(".")[0].upper()))
+        
+        if not existing or (fps > existing["fps_raw"]) or (total_estimated_size > existing["raw_size"]):
+            res_label = f"{bucket_height}p"
+            if bucket_height >= 2160: res_label = "4K Ultra HD"
+            elif bucket_height >= 1440: res_label = "1440p Quad HD"
+            elif bucket_height >= 1080: res_label = "1080p Full HD"
+            elif bucket_height >= 720: res_label = "720p HD"
+            elif bucket_height >= 480: res_label = "480p SD"
+            
+            video_map[bucket_height] = {
+                "quality": str(bucket_height),
+                "height": bucket_height,
+                "label": res_label,
+                "tag": f"{bucket_height}p",
+                "fps": f"{int(fps)}fps",
+                "fps_raw": fps,
+                "codec": codec_name,
+                "ext": "MP4",
+                "format_type": "video",
+                "raw_size": total_estimated_size,
+                "size_str": _format_size_str(total_estimated_size)
+            }
+
+    sorted_videos = [video_map[k] for k in sorted(video_map.keys(), reverse=True)]
+    
+    if not sorted_videos:
+        sorted_videos.append({
+            "quality": "best",
+            "height": 1080,
+            "label": "Best Available Video",
+            "tag": "HD+",
+            "fps": "60fps",
+            "fps_raw": 60,
+            "codec": "H.264",
+            "ext": "MP4",
+            "format_type": "video",
+            "raw_size": 0,
+            "size_str": "Standard Size"
+        })
+
+    # 3. Audio stream options (MP3 320k, M4A 256k, Lossless WAV, Lossless FLAC)
+    audio_est_mp3 = int(320 * 1000 * duration / 8) if duration > 0 else 0
+    audio_est_m4a = int(256 * 1000 * duration / 8) if duration > 0 else 0
+    audio_est_wav = int(1411 * 1000 * duration / 8) if duration > 0 else 0
+    audio_est_flac = int(800 * 1000 * duration / 8) if duration > 0 else 0
+    
+    audio_formats = [
+        {
+            "quality": "320",
+            "format_id": "mp3_320",
+            "label": "MP3 Studio Master",
+            "tag": "320 kbps",
+            "codec": "LAME MP3",
+            "ext": "MP3",
+            "format_type": "audio",
+            "raw_size": audio_est_mp3,
+            "size_str": _format_size_str(audio_est_mp3)
+        },
+        {
+            "quality": "256",
+            "format_id": "m4a_256",
+            "label": "M4A / AAC Stream",
+            "tag": "256 kbps",
+            "codec": "Native AAC",
+            "ext": "M4A",
+            "format_type": "audio",
+            "raw_size": audio_est_m4a,
+            "size_str": _format_size_str(audio_est_m4a)
+        },
+        {
+            "quality": "wav",
+            "format_id": "wav_lossless",
+            "label": "Lossless Master WAV",
+            "tag": "1411 kbps",
+            "codec": "PCM 16-bit",
+            "ext": "WAV",
+            "format_type": "audio",
+            "raw_size": audio_est_wav,
+            "size_str": _format_size_str(audio_est_wav)
+        },
+        {
+            "quality": "flac",
+            "format_id": "flac_lossless",
+            "label": "Hi-Res FLAC Master",
+            "tag": "Hi-Res",
+            "codec": "FLAC",
+            "ext": "FLAC",
+            "format_type": "audio",
+            "raw_size": audio_est_flac,
+            "size_str": _format_size_str(audio_est_flac)
+        }
+    ]
+
+    return {
+        "video_formats": sorted_videos,
+        "audio_formats": audio_formats,
+        "has_4k": any(v["height"] >= 2160 for v in sorted_videos),
+        "has_1440p": any(v["height"] >= 1440 for v in sorted_videos),
+        "has_1080p": any(v["height"] >= 1080 for v in sorted_videos),
+        "has_720p": any(v["height"] >= 720 for v in sorted_videos),
+        "max_res": sorted_videos[0]["label"] if sorted_videos else "1080p FHD"
+    }
 
 def _fetch_best_thumb(entry: dict) -> str | None:
     if entry.get("thumbnails"):
@@ -681,39 +901,50 @@ def _embed_cover_art(video_path: str, thumb_path: str, output_path: str) -> bool
     try:
         res = subprocess.run(cmd, capture_output=True, timeout=300)
         return res.returncode == 0
-    except:
+    except Exception:
         return False
 
-def _make_progress_hook(tid, start_pct=10, end_pct=95):
+def _make_progress_hook(tid, start_pct=5, end_pct=90):
     def hook(d):
         if not isinstance(d, dict): return
-        if d.get("status") == "downloading":
-            total = d.get("total_bytes") or d.get("total_bytes_estimate")
-            dl = d.get("downloaded_bytes")
-            speed = d.get("speed")
-            if total and dl:
-                pct = start_pct + int(dl / total * (end_pct - start_pct))
+        status = d.get("status")
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            dl = d.get("downloaded_bytes") or 0
+            speed = d.get("speed") or 0
+            eta = d.get("eta") or 0
+            
+            if total > 0 and dl > 0:
+                pct = start_pct + int((dl / total) * (end_pct - start_pct))
                 pct = max(start_pct, min(end_pct, pct))
-                speed_str = ""
-                if speed:
-                    if speed >= 1_048_576:
-                        speed_str = f" · {speed/1_048_576:.1f} MB/s"
-                    elif speed >= 1024:
-                        speed_str = f" · {speed/1024:.0f} KB/s"
-                _upd(tid, progress=pct, stage=f"Downloading… {pct}%{speed_str}", status_text=f"📥 {pct}%{speed_str}")
+            else:
+                pct = start_pct
+                
+            speed_str = ""
+            if speed > 0:
+                if speed >= 1_048_576:
+                    speed_str = f"{speed / 1_048_576:.1f} MB/s"
+                elif speed >= 1024:
+                    speed_str = f"{speed / 1024:.0f} KB/s"
+                    
+            eta_str = f"ETA: {eta}s" if eta and eta > 0 else ""
+            stats_combined = f"{speed_str} {'· ' + eta_str if eta_str else ''}".strip()
+            
+            _upd(
+                tid,
+                progress=pct,
+                stage=f"Downloading media stream ({pct}%)...",
+                status_text=f"📥 Downloading: {pct}%",
+                speed_eta=stats_combined
+            )
+        elif status == "finished":
+            _upd(
+                tid,
+                progress=92,
+                stage="Merging Video & Audio streams via FFmpeg...",
+                status_text="⚡ Merging streams with FFmpeg..."
+            )
     return hook
-
-def _detect_available_formats(info: dict) -> dict:
-    """Parse yt-dlp format list and return a dict of available quality flags."""
-    formats = info.get('formats') or []
-    available = {'has_4k': False, 'has_1440p': False, 'has_1080p': False, 'has_720p': False, 'has_audio': True}
-    for f in formats:
-        h = f.get('height') or 0
-        if h >= 2160: available['has_4k'] = True
-        elif h >= 1440: available['has_1440p'] = True
-        elif h >= 1080: available['has_1080p'] = True
-        elif h >= 720: available['has_720p'] = True
-    return available
 
 def _parse_mm_ss(time_str: str) -> float | None:
     """Parse MM:SS or HH:MM:SS string to seconds. Returns None if invalid."""
@@ -727,37 +958,53 @@ def _parse_mm_ss(time_str: str) -> float | None:
         pass
     return None
 
-def _find_output_file(tid: str, fname: str = None) -> tuple[str, str] | None:
-    """Robust file finder searching WORK_DIR/tid for non-temporary media files."""
+def _find_output_file(tid: str, fname: str = None, pre_existing: set = None) -> tuple[str, str] | None:
+    """Robust media artifact resolver searching WORK_DIR/tid for finalized media files."""
     tdir = os.path.join(WORK_DIR, tid)
     if not os.path.isdir(tdir):
         return None
 
-    task = TASKS.get(tid)
+    task = get_task(tid)
     if task and task.get("filepath") and os.path.isfile(task["filepath"]):
         fp = os.path.abspath(task["filepath"])
         return fp, os.path.basename(fp)
 
     if fname:
         target = os.path.abspath(os.path.join(tdir, os.path.basename(fname)))
-        if os.path.isfile(target):
+        if os.path.isfile(target) and os.path.getsize(target) > 0:
             return target, os.path.basename(target)
 
-    MEDIA_EXTS = {'.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.mp3', '.m4a', '.ogg', '.flac', '.zip', '.srt'}
-    candidates = [
-        f for f in os.listdir(tdir)
-        if not f.startswith(('__temp_', '.'))
-        and not f.endswith(('.part', '.ytdl', '.tmp'))
-        and os.path.splitext(f)[1].lower() in MEDIA_EXTS
-    ]
+    MEDIA_EXTS = {
+        '.mp4', '.mkv', '.webm', '.mov', '.avi', '.m4v',
+        '.mp3', '.m4a', '.wav', '.flac', '.aac', '.ogg', '.opus',
+        '.zip', '.srt'
+    }
+
+    candidates = []
+    for root, _, files in os.walk(tdir):
+        for f in files:
+            ext = os.path.splitext(f)[1].lower()
+            if ext in MEDIA_EXTS and not f.startswith(('__temp_', '.')) and not f.endswith(('.part', '.ytdl', '.tmp')):
+                full_p = os.path.join(root, f)
+                try:
+                    sz = os.path.getsize(full_p)
+                    if sz > 0:
+                        mtime = os.path.getmtime(full_p)
+                        is_new = (pre_existing is not None and f not in pre_existing)
+                        candidates.append((full_p, f, sz, mtime, is_new, ext))
+                except OSError:
+                    continue
 
     if candidates:
+        # Prioritize: newly created files > common media extensions > modification time > file size
         candidates.sort(key=lambda x: (
-            0 if x.endswith('.zip') else (1 if x.endswith(('.mp4', '.mp3')) else 2),
-            os.path.getsize(os.path.join(tdir, x))
+            1 if x[4] else 0, # is_new
+            0 if x[5] == '.zip' else (2 if x[5] in ('.mp4', '.mp3', '.wav', '.flac', '.m4a') else 1),
+            x[3], # mtime
+            x[2]  # size
         ), reverse=True)
-        chosen = candidates[0]
-        return os.path.join(tdir, chosen), chosen
+        chosen_path, chosen_name = candidates[0][0], candidates[0][1]
+        return chosen_path, chosen_name
 
     return None
 
@@ -767,7 +1014,10 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
         import yt_dlp
         from urllib.parse import quote
         odir = _tdir(tid)
-        _upd(tid, stage="Analyzing URL…", progress=3, status_text="📡 Fetching video metadata…")
+        _upd(tid, stage="Intercepting stream manifest…", progress=3, phase="resolving", status_text="📡 Fetching stream metadata…")
+
+        # Snapshot pre-existing files in dedicated task workspace
+        pre_existing = set(os.listdir(odir)) if os.path.exists(odir) else set()
 
         ydl_info_opts = {
             "quiet": True, "no_warnings": True, "ignoreerrors": True,
@@ -792,8 +1042,42 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
         trim_end_sec = _parse_mm_ss(end_time) if end_time else None
         has_trim = (trim_start_sec is not None and trim_end_sec is not None and trim_end_sec > trim_start_sec)
 
-        q_val = "2160" if quality in ("4k", "2160") else quality
-        fmt = 'bestaudio/best' if is_audio else _quality_ceiling_fmt(q_val)
+        # Precise format selector ensuring 4K/1440p/1080p/720p/480p separate audio/video track merging & audio extraction
+        q_str = str(quality or 'best').strip().lower()
+        if is_audio:
+            fmt = 'bestaudio/best'
+            if q_str in ('wav', 'wave'):
+                preferred_codec = 'wav'
+                preferred_quality = None
+            elif q_str in ('flac',):
+                preferred_codec = 'flac'
+                preferred_quality = None
+            elif q_str in ('m4a', 'aac', '256'):
+                preferred_codec = 'm4a'
+                preferred_quality = '256'
+            else:
+                preferred_codec = 'mp3'
+                preferred_quality = '320'
+        else:
+            if q_str in ('4k', '2160', '2160p', 'uhd'):
+                h = 2160
+            elif q_str in ('1440', '1440p', '2k', 'qhd'):
+                h = 1440
+            elif q_str in ('1080', '1080p', 'fhd'):
+                h = 1080
+            elif q_str in ('720', '720p', 'hd'):
+                h = 720
+            elif q_str in ('480', '480p', 'sd'):
+                h = 480
+            elif q_str.isdigit():
+                h = int(q_str)
+            else:
+                h = None
+
+            if h:
+                fmt = f"bestvideo[height<={h}]+bestaudio/bestvideo+bestaudio/best[height<={h}]/best"
+            else:
+                fmt = "bestvideo+bestaudio/best"
 
         def _build_opts(extra: dict) -> dict:
             opts = dict(extra)
@@ -811,7 +1095,10 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
             pps = []
             if is_audio:
                 opts['format'] = 'bestaudio/best'
-                pps.append({'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '320'})
+                post_proc = {'key': 'FFmpegExtractAudio', 'preferredcodec': preferred_codec}
+                if preferred_quality:
+                    post_proc['preferredquality'] = preferred_quality
+                pps.append(post_proc)
                 opts['keepvideo'] = False
             else:
                 opts["merge_output_format"] = "mp4"
@@ -841,6 +1128,7 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
                 completed += 1
                 _upd(tid, stage=f"[{completed}/{total}] {item_title}",
                      progress=int(5 + (completed / total) * 80),
+                     phase="downloading",
                      status_text=f"📥 Downloading {completed}/{total} from playlist…")
 
                 out_tmpl = os.path.join(pl_dir, f"{idx+1:0{pad}d} - {item_title}.%(ext)s")
@@ -856,22 +1144,24 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
 
             zname = _fmt_name("zip", "Playlist_")
             zip_path = os.path.join(odir, zname)
-            _upd(tid, stage="Packaging playlist ZIP…", progress=95, status_text="🗜️ Compressing playlist into ZIP archive…")
+            _upd(tid, stage="Packaging playlist ZIP…", progress=95, phase="packaging", status_text="🗜️ Compressing playlist into ZIP archive…")
             shutil.make_archive(zip_path.replace(".zip", ""), "zip", pl_dir)
             _upd(tid, status="done", progress=100,
+                 phase="completed",
                  stage=f"Playlist Complete ✓ ({completed} items)",
                  download_url=f"/download/{tid}/{quote(zname)}",
                  filepath=zip_path,
                  filename=zname,
+                 extension=".zip",
                  status_text="🎉 Playlist download complete!")
         else:
             vid_title = sanitize_filename(info.get("title", "media")) or "media"
-            status_text = "⚡ Extracting 320kbps MP3…" if is_audio else (
+            status_text = "⚡ Extracting audio track…" if is_audio else (
                 f"✂️ Downloading segment {start_time}→{end_time}…" if has_trim else "📥 Downloading video stream…"
             )
-            _upd(tid, stage=f"Downloading: {vid_title[:40]}", progress=10, status_text=status_text)
+            _upd(tid, stage=f"Downloading: {vid_title[:40]}", progress=10, phase="downloading", status_text=status_text)
 
-            out_tmpl = os.path.join(odir, f"%(title)s.%(ext)s")
+            out_tmpl = os.path.join(odir, "%(title).200B.%(ext)s")
             dl_opts = _build_opts({
                 "format": fmt, "outtmpl": out_tmpl, "noplaylist": True,
                 "progress_hooks": [_make_progress_hook(tid)]
@@ -879,7 +1169,7 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
             with yt_dlp.YoutubeDL(dl_opts) as ydl:
                 ydl.download([url])
 
-            res_output = _find_output_file(tid)
+            res_output = _find_output_file(tid, pre_existing=pre_existing)
             if not res_output:
                 raise FileNotFoundError("No output media file found after download execution.")
 
@@ -894,20 +1184,32 @@ def _media_worker(tid: str, url: str, quality: str, thumbnails: bool, embed_thum
                         if _embed_cover_art(dl_path, thumb_path, temp_out) and os.path.isfile(temp_out):
                             os.replace(temp_out, dl_path)
                         try: os.remove(thumb_path)
-                        except: pass
+                        except Exception: pass
+
+            out_size = os.path.getsize(dl_path) if os.path.isfile(dl_path) else 0
+            ext = os.path.splitext(dl_name)[1]
 
             _upd(
-                tid, filepath=dl_path, status="done", progress=100,
-                stage="Download Complete ✓",
+                tid,
+                status="done",
+                progress=100,
+                phase="completed",
+                stage="Stream Download & Merge Complete ✓",
                 download_url=f"/download/{tid}/{quote(dl_name)}",
-                title=info.get("title", "media"),
+                filepath=dl_path,
                 filename=dl_name,
-                status_text="🎉 Download complete!",
+                extension=ext,
+                file_size=out_size,
+                title=info.get("title", "media"),
+                status_text="🎉 Media Ready for Download!",
                 format_type=format_type
             )
     except Exception as e:
-        _upd(tid, status="error", error=clean_error_msg(str(e)))
+        err_msg = clean_error_msg(str(e))
+        _log("ERROR", tid, f"Media worker failed: {err_msg}")
+        _upd(tid, status="failed", progress=0, phase="failed", error=err_msg, status_text=f"❌ Error: {err_msg}")
     finally:
+        gc.collect()
         _free_gpu()
 
 # ── 4d. Thumbnail Fetcher ──────────────────────────────────────────────────
@@ -1175,6 +1477,307 @@ def _omni_campaign_worker(tid: str, transcript: str, api_key: str):
     except Exception as e:
         _upd(tid, status="error", error=clean_error_msg(str(e)))
 
+# ── Universal Media Studio & File Converter Engine ──────────────────────────
+CONVERSION_CATEGORIES = {
+    "image": {
+        "exts": [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tiff", ".tif", ".ico", ".pdf"],
+        "formats": ["PNG", "JPG", "WEBP", "TIFF", "BMP", "GIF", "ICO", "PDF"]
+    },
+    "audio": {
+        "exts": [".mp3", ".wav", ".aac", ".flac", ".ogg", ".m4a", ".wma", ".opus", ".aiff"],
+        "formats": ["WAV", "FLAC", "MP3", "AAC", "OGG", "M4A"]
+    },
+    "video": {
+        "exts": [".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v"],
+        "formats": ["MP4", "MOV", "WEBM", "MKV", "GIF", "MP3", "WAV"]
+    },
+    "document": {
+        "exts": [".pdf", ".docx", ".txt", ".html", ".md"],
+        "formats": ["PDF", "TXT", "HTML", "DOCX"]
+    }
+}
+
+def _detect_file_category(filename_or_ext):
+    ext = os.path.splitext(filename_or_ext)[1].lower()
+    for cat, info in CONVERSION_CATEGORIES.items():
+        if ext in info["exts"]:
+            return cat, ext, [f for f in info["formats"] if f.lower() != ext.lstrip('.')]
+    return "unknown", ext, ["PNG", "JPG", "MP3", "WAV", "MP4", "MOV", "PDF", "TXT"]
+
+def _universal_converter_worker(tid, input_path, target_format, options=None):
+    """
+    Principal Media Converter & Processor Engine:
+    - Hardware-accelerated Video Transcoding (NVENC/CUDA with CPU fallback)
+    - Lossless & High-Fidelity Audio Mastering (PCM WAV, FLAC, 320k MP3, AAC)
+    - High-Precision Image Transformation & Lanczos Resampling (Pillow)
+    - Full Windows resource safety & file handle cleanup
+    """
+    if options is None:
+        options = {}
+
+    try:
+        _upd(tid, status="processing", progress=10, stage="Analyzing Source Media...")
+
+        if not os.path.isfile(input_path) or os.path.getsize(input_path) == 0:
+            raise ValueError("Input media file is empty or missing (0 bytes).")
+
+        ext = os.path.splitext(input_path)[1].lower()
+        cat, _, _ = _detect_file_category(input_path)
+        out_dir = os.path.dirname(input_path)
+        base_name = os.path.splitext(os.path.basename(input_path))[0]
+
+        target_fmt_upper = target_format.upper().strip()
+        target_ext = f".{target_fmt_upper.lower()}"
+        out_path = os.path.join(out_dir, f"converted_{base_name}{target_ext}")
+
+        # Extract sanitized options
+        video_codec = options.get("video_codec", "h264").lower()
+        crf = max(18, min(int(options.get("crf", 23)), 28))
+        gpu_accel = bool(options.get("gpu_accel", True))
+        audio_bitrate = str(options.get("audio_bitrate", "320"))
+        if audio_bitrate not in ("128", "192", "320"):
+            audio_bitrate = "320"
+        sample_rate = str(options.get("sample_rate", "44100"))
+        if sample_rate not in ("44100", "48000"):
+            sample_rate = "44100"
+        image_quality = max(1, min(int(options.get("image_quality", 95)), 100))
+        resize_w = options.get("resize_w")
+        resize_h = options.get("resize_h")
+
+        _upd(tid, progress=25, stage=f"Transcoding to {target_fmt_upper}...")
+
+        # 0. FFMPEG PRE-CHECK
+        if cat in ("audio", "video") or target_fmt_upper in ["MP3", "WAV", "AAC", "FLAC", "OGG", "M4A", "GIF", "WEBM", "MP4", "MOV", "MKV", "AVI"]:
+            if not shutil.which(FFMPEG_EXE):
+                raise RuntimeError("FFmpeg engine binary is not configured or missing on the server.")
+
+        # 1. IMAGE PROCESSING PIPELINE (Pillow / Lanczos)
+        if cat == "image" or target_fmt_upper in ["PNG", "JPG", "JPEG", "WEBP", "BMP", "GIF", "TIFF", "TIF", "ICO", "PDF"]:
+            with Image.open(input_path) as img:
+                try:
+                    from PIL import ImageOps
+                    img = ImageOps.exif_transpose(img)
+                except Exception:
+                    pass
+
+                # Smart Lanczos Resizing
+                if resize_w and resize_h and resize_w > 0 and resize_h > 0:
+                    _upd(tid, progress=50, stage=f"Resampling Image to {resize_w}x{resize_h} (Lanczos)...")
+                    img = img.resize((int(resize_w), int(resize_h)), Image.Resampling.LANCZOS)
+                elif resize_w and resize_w > 0:
+                    aspect = img.height / float(img.width)
+                    target_h = max(1, int(resize_w * aspect))
+                    _upd(tid, progress=50, stage=f"Resampling Image to {resize_w}x{target_h} (Lanczos)...")
+                    img = img.resize((int(resize_w), target_h), Image.Resampling.LANCZOS)
+                elif resize_h and resize_h > 0:
+                    aspect = img.width / float(img.height)
+                    target_w = max(1, int(resize_h * aspect))
+                    _upd(tid, progress=50, stage=f"Resampling Image to {target_w}x{resize_h} (Lanczos)...")
+                    img = img.resize((target_w, int(resize_h)), Image.Resampling.LANCZOS)
+
+                _upd(tid, progress=75, stage="Encoding Output Image Format...")
+                if target_fmt_upper in ["JPG", "JPEG", "BMP"]:
+                    # Flatten transparency to clean white background
+                    if img.mode in ("RGBA", "LA", "P"):
+                        bg = Image.new("RGB", img.size, (255, 255, 255))
+                        img_rgba = img.convert("RGBA") if img.mode in ("P", "LA") else img
+                        if "A" in img_rgba.getbands():
+                            bg.paste(img_rgba, mask=img_rgba.split()[3])
+                        else:
+                            bg.paste(img_rgba)
+                        img = bg
+                    elif img.mode != "RGB":
+                        img = img.convert("RGB")
+                    img.save(out_path, format="JPEG", quality=image_quality, optimize=True)
+
+                elif target_fmt_upper in ["PNG"]:
+                    # Lossless PNG preservation
+                    img.save(out_path, format="PNG", optimize=True)
+
+                elif target_fmt_upper in ["WEBP"]:
+                    # High-Efficiency WEBP (lossless if quality=100)
+                    is_lossless = (image_quality >= 100)
+                    img.save(out_path, format="WEBP", quality=image_quality, lossless=is_lossless)
+
+                elif target_fmt_upper in ["TIFF", "TIF"]:
+                    # Uncompressed / LZW Lossless TIFF for Print & Master Studio
+                    img.save(out_path, format="TIFF", compression="tiff_lzw")
+
+                elif target_fmt_upper == "ICO":
+                    if img.mode != "RGBA":
+                        img = img.convert("RGBA")
+                    img.save(out_path, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (32, 32)])
+
+                elif target_fmt_upper == "PDF":
+                    if img.mode != "RGB":
+                        img = img.convert("RGB")
+                    img.save(out_path, "PDF", resolution=100.0)
+
+                else:
+                    img.save(out_path, format=target_fmt_upper)
+
+        # 2. AUDIO PROCESSING PIPELINE (FFmpeg High-Fidelity & Lossless)
+        elif cat == "audio" or (cat == "video" and target_fmt_upper in ["MP3", "WAV", "AAC", "FLAC", "OGG", "M4A"]):
+            _upd(tid, progress=45, stage=f"Rendering {target_fmt_upper} Audio Stream ({sample_rate}Hz)...")
+            cmd = [FFMPEG_EXE, "-y", "-i", input_path, "-vn"]
+
+            if target_fmt_upper == "WAV":
+                # Pure Lossless Uncompressed PCM 16-bit
+                cmd.extend(["-c:a", "pcm_s16le", "-ar", sample_rate, out_path])
+            elif target_fmt_upper == "FLAC":
+                # Lossless Compressed FLAC
+                cmd.extend(["-c:a", "flac", "-ar", sample_rate, out_path])
+            elif target_fmt_upper == "MP3":
+                # High-Fidelity MP3 (LAME)
+                cmd.extend(["-c:a", "libmp3lame", "-b:a", f"{audio_bitrate}k", "-ar", sample_rate, out_path])
+            elif target_fmt_upper in ["AAC", "M4A"]:
+                # High-Fidelity AAC
+                cmd.extend(["-c:a", "aac", "-b:a", f"{audio_bitrate}k", "-ar", sample_rate, out_path])
+            elif target_fmt_upper == "OGG":
+                cmd.extend(["-c:a", "libvorbis", "-q:a", "6", "-ar", sample_rate, out_path])
+            else:
+                cmd.extend(["-ar", sample_rate, out_path])
+
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if res.returncode != 0:
+                raise RuntimeError(f"FFmpeg audio processing failed: {res.stderr[-300:]}")
+
+        # 3. VIDEO PROCESSING PIPELINE (FFmpeg NVENC / ProRes / HEVC / H.264)
+        elif cat == "video":
+            _upd(tid, progress=40, stage=f"Executing Video Transcode ({video_codec.upper()})...")
+
+            if target_fmt_upper == "GIF":
+                cmd = [FFMPEG_EXE, "-y", "-i", input_path, "-vf", "fps=15,scale=480:-1:flags=lanczos", out_path]
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if res.returncode != 0:
+                    raise RuntimeError(f"FFmpeg GIF creation failed: {res.stderr[-300:]}")
+
+            elif target_fmt_upper == "WEBM":
+                # Modern VP9 WebM Transcode
+                cmd = [
+                    FFMPEG_EXE, "-y", "-i", input_path,
+                    "-c:v", "libvpx-vp9", "-crf", str(crf), "-b:v", "0",
+                    "-c:a", "libopus", "-b:a", "128k",
+                    out_path
+                ]
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if res.returncode != 0:
+                    raise RuntimeError(f"FFmpeg VP9 WebM conversion failed: {res.stderr[-300:]}")
+
+            elif video_codec == "prores":
+                # Apple ProRes 422 HQ (Profile 3) for Post-Production
+                _upd(tid, progress=55, stage="Encoding Apple ProRes 422 HQ...")
+                cmd = [
+                    FFMPEG_EXE, "-y", "-i", input_path,
+                    "-c:v", "prores_ks", "-profile:v", "3",
+                    "-vendor", "apl0", "-pix_fmt", "yuv422p10le",
+                    "-c:a", "pcm_s16le", "-ar", "48000",
+                    out_path
+                ]
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if res.returncode != 0:
+                    raise RuntimeError(f"FFmpeg ProRes encoding failed: {res.stderr[-300:]}")
+
+            else:
+                # H.264 or HEVC with NVENC GPU Acceleration support + graceful CPU fallback
+                encoded_success = False
+
+                if gpu_accel:
+                    nvenc_encoder = "hevc_nvenc" if video_codec == "hevc" else "h264_nvenc"
+                    _upd(tid, progress=50, stage=f"Encoding via GPU Acceleration ({nvenc_encoder})...")
+                    cmd_gpu = [
+                        FFMPEG_EXE, "-y", "-i", input_path,
+                        "-c:v", nvenc_encoder, "-preset", "p5", "-cq", str(crf),
+                        "-c:a", "aac", "-b:a", "192k"
+                    ]
+                    if target_fmt_upper == "MP4":
+                        cmd_gpu.extend(["-movflags", "+faststart"])
+                    cmd_gpu.append(out_path)
+
+                    res_gpu = subprocess.run(cmd_gpu, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                    if res_gpu.returncode == 0:
+                        encoded_success = True
+                    else:
+                        _log("WARN", tid, f"NVENC GPU encoder failed ({res_gpu.stderr[-200:]}). Falling back to CPU encoder...")
+                        _upd(tid, progress=55, stage="GPU encoder unavailable; switching to CPU...")
+
+                if not encoded_success:
+                    cpu_encoder = "libx265" if video_codec == "hevc" else "libx264"
+                    _upd(tid, progress=60, stage=f"Encoding via CPU ({cpu_encoder} CRF {crf})...")
+                    cmd_cpu = [
+                        FFMPEG_EXE, "-y", "-i", input_path,
+                        "-c:v", cpu_encoder, "-preset", "fast", "-crf", str(crf),
+                        "-c:a", "aac", "-b:a", "192k"
+                    ]
+                    if target_fmt_upper == "MP4":
+                        cmd_cpu.extend(["-movflags", "+faststart"])
+                    cmd_cpu.append(out_path)
+
+                    res_cpu = subprocess.run(cmd_cpu, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                    if res_cpu.returncode != 0:
+                        raise RuntimeError(f"FFmpeg video encoding failed: {res_cpu.stderr[-300:]}")
+
+        # 4. DOCUMENT PROCESSING PIPELINE
+        elif cat == "document":
+            _upd(tid, progress=50, stage="Parsing Document Text...")
+            if target_fmt_upper == "TXT":
+                text_content = ""
+                if ext == ".pdf":
+                    try:
+                        import pypdf
+                        reader = pypdf.PdfReader(input_path)
+                        text_content = "\n\n".join([page.extract_text() for page in reader.pages if page.extract_text()])
+                    except Exception:
+                        text_content = f"[PDF Text Extraction Fallback]\nFile: {os.path.basename(input_path)}"
+                elif ext == ".docx":
+                    try:
+                        import docx
+                        doc = docx.Document(input_path)
+                        text_content = "\n".join([p.text for p in doc.paragraphs])
+                    except Exception:
+                        text_content = f"[DOCX Extraction Fallback]\nFile: {os.path.basename(input_path)}"
+                else:
+                    with open(input_path, "r", encoding="utf-8", errors="ignore") as f:
+                        text_content = f.read()
+
+                with open(out_path, "w", encoding="utf-8") as f:
+                    f.write(text_content)
+
+            elif target_fmt_upper == "HTML":
+                with open(input_path, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read()
+                html_body = f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{base_name}</title></head><body><pre>{content}</pre></body></html>"
+                with open(out_path, "w", encoding="utf-8") as f:
+                    f.write(html_body)
+            else:
+                shutil.copyfile(input_path, out_path)
+
+        _upd(tid, progress=92, stage="Finalizing Output Stream...")
+
+        if not os.path.isfile(out_path):
+            raise FileNotFoundError(f"Converted media artifact was not generated: {out_path}")
+
+        dl_url = f"/download/{tid}/{os.path.basename(out_path)}"
+        out_size = os.path.getsize(out_path)
+
+        _upd(
+            tid,
+            status="done",
+            progress=100,
+            stage="Conversion Complete ✓",
+            result_url=dl_url,
+            filename=os.path.basename(out_path),
+            file_size=out_size,
+            target_format=target_fmt_upper
+        )
+
+    except Exception as e:
+        _log("ERROR", tid, f"Universal converter failed: {e}")
+        _upd(tid, status="error", error=clean_error_msg(str(e)))
+    finally:
+        # Prevent Windows file-locks
+        gc.collect()
+
 # ═════════════════════════════════════════════════════════════════════════════
 # [5]  FLASK ROUTES
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1216,7 +1819,7 @@ def ep_batch():
         os.makedirs(inp, exist_ok=True)
         for file in files:
             file.save(os.path.join(inp, os.path.basename(file.filename or f"{uuid.uuid4().hex}.png")))
-        TASKS[tid] = {"status": "processing", "progress": 0, "stage": "Queued", "_t": time.time()}
+        set_task(tid, {"status": "processing", "progress": 0, "stage": "Queued"})
         pool.submit(_batch_worker, tid, inp)
         return jsonify({"task_id": tid}), 202
     except Exception as e:
@@ -1231,27 +1834,35 @@ def ep_sonic():
         mode = request.form.get('mode', 'audio').strip().lower()
         silence_action = request.form.get('silence_action', 'cut').strip().lower()
 
+        try:
+            outro_sec = float(request.form.get('outro_sec', '3.0'))
+        except ValueError:
+            outro_sec = 3.0
+
         tid = str(uuid.uuid4())
         ext = (f.filename or ('video.mp4' if mode == 'video' else 'audio.mp3')).rsplit('.', 1)[-1].lower()
         src = os.path.join(_tdir(tid), f"input.{ext}")
         f.save(src)
-        TASKS[tid] = {"status": "processing", "progress": 0, "stage": "Queued", "_t": time.time()}
+        set_task(tid, {"status": "processing", "progress": 0, "stage": "Queued"})
         pool.submit(
             _sonic_worker, tid, src, voice_tools,
             request.form.get('threshold_db', '-35'),
-            request.form.get('min_silence_ms', '400'),
-            int(request.form.get('padding_ms', '50')),
-            mode, silence_action
+            request.form.get('min_silence_ms', '500'),
+            int(request.form.get('padding_ms', '150')),
+            mode, silence_action, outro_sec
         )
         return jsonify({"task_id": tid}), 202
     except Exception as e:
         return jsonify({"error": f"Sonic edit failed: {clean_error_msg(str(e))}"}), 500
 
+@app.route("/api/fetch/resolve", methods=["POST"])
+@app.route("/api/fetch/meta", methods=["POST"])
 @app.route("/api/media-meta", methods=["POST"])
 def ep_media_meta():
     """
     Blazing-fast metadata extractor. Returns title, thumbnail URL, duration,
-    and available format flags. Never downloads — only extract_info(download=False).
+    and verified available format matrix (video & audio).
+    Never downloads — only extract_info(download=False).
     """
     try:
         import yt_dlp
@@ -1269,13 +1880,15 @@ def ep_media_meta():
             info = ydl.extract_info(url, download=False)
 
         if not info:
-            return jsonify({"error": "Could not extract media information. The URL may be private or unsupported."}), 422
+            return jsonify({"error": "Could not extract media information. The URL may be private, geo-blocked, or unsupported."}), 422
 
         is_playlist = bool(info.get("entries"))
         thumb_url = _fetch_best_thumb(info)
         duration_sec = info.get("duration") or 0
-        duration_fmt = f"{int(duration_sec // 60):02d}:{int(duration_sec % 60):02d}" if duration_sec else "??:??"
-        available = _detect_available_formats(info)
+        duration_fmt = f"{int(duration_sec // 60):02d}:{int(duration_sec % 60):02d}" if duration_sec else "00:00"
+        
+        # Deep extraction of physical format matrix
+        format_matrix = _extract_verified_formats(info)
 
         return jsonify({
             "title": info.get("title", "Unknown Media"),
@@ -1283,14 +1896,20 @@ def ep_media_meta():
             "duration": duration_fmt,
             "duration_sec": duration_sec,
             "is_playlist": is_playlist,
-            "uploader": info.get("uploader") or info.get("channel") or "",
+            "uploader": info.get("uploader") or info.get("channel") or "Unknown Creator",
             "platform": info.get("extractor_key", "").lower(),
-            "available": available,
+            "video_formats": format_matrix.get("video_formats", []),
+            "audio_formats": format_matrix.get("audio_formats", []),
+            "max_res": format_matrix.get("max_res", "1080p FHD"),
+            "has_4k": format_matrix.get("has_4k", False),
+            "has_1080p": format_matrix.get("has_1080p", True),
+            "webpage_url": info.get("webpage_url") or url
         })
     except Exception as e:
         err = clean_error_msg(str(e))
-        return jsonify({"error": err}), 422
+        return jsonify({"error": f"Stream resolution error: {err}"}), 422
 
+@app.route("/api/fetch/download", methods=["POST"])
 @app.route("/api/media-fetch", methods=["POST"])
 def ep_media():
     try:
@@ -1392,6 +2011,223 @@ def ep_omni_campaign():
         return jsonify({"task_id": tid}), 202
     except Exception as e:
         return jsonify({"error": f"Omni campaign failed: {clean_error_msg(str(e))}"}), 500
+
+@app.route("/api/convert/detect", methods=["POST"])
+def ep_convert_detect():
+    try:
+        body = request.get_json(silent=True) or {}
+        fname = body.get("filename") or ""
+        cat, ext, formats = _detect_file_category(fname)
+        return jsonify({
+            "category": cat,
+            "ext": ext,
+            "formats": formats
+        })
+    except Exception as e:
+        return jsonify({"error": clean_error_msg(str(e))}), 500
+
+@app.route("/api/convert", methods=["POST"])
+@app.route("/api/convert/process", methods=["POST"])
+def ep_convert_process():
+    try:
+        f = request.files.get("file")
+        target_fmt = request.form.get("target_format", "").strip()
+        if not f or not f.filename:
+            return jsonify({"error": "No file uploaded"}), 400
+        if not target_fmt:
+            return jsonify({"error": "No target format specified"}), 400
+
+        # Parse Pro Parameters
+        options = {
+            "video_codec": request.form.get("video_codec", "h264").strip().lower(),
+            "crf": int(request.form.get("crf", 23)),
+            "gpu_accel": request.form.get("gpu_accel", "true").strip().lower() in ("true", "1", "yes", "on"),
+            "audio_bitrate": request.form.get("audio_bitrate", "320").strip(),
+            "sample_rate": request.form.get("sample_rate", "44100").strip(),
+            "image_quality": int(request.form.get("image_quality", 95)),
+            "resize_w": int(request.form.get("resize_w")) if request.form.get("resize_w") and request.form.get("resize_w").isdigit() else None,
+            "resize_h": int(request.form.get("resize_h")) if request.form.get("resize_h") and request.form.get("resize_h").isdigit() else None
+        }
+
+        tid = str(uuid.uuid4())
+        tdir = os.path.join(WORK_DIR, tid)
+        os.makedirs(tdir, exist_ok=True)
+        
+        safe_fname = secure_filename(f.filename) or "input_file"
+        in_path = os.path.join(tdir, safe_fname)
+        f.save(in_path)
+
+        TASKS[tid] = {
+            "status": "processing",
+            "progress": 5,
+            "stage": "Media Received",
+            "_t": time.time(),
+            "original_filename": safe_fname,
+            "target_format": target_fmt.upper()
+        }
+        
+        pool.submit(_universal_converter_worker, tid, in_path, target_fmt, options)
+        return jsonify({"task_id": tid}), 202
+    except Exception as e:
+        return jsonify({"error": clean_error_msg(str(e))}), 500
+
+def safe_rmtree(path):
+    if not os.path.exists(path):
+        return
+    import gc, stat
+    gc.collect()
+    def _handle_remove_readonly(func, p, exc_info):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except Exception:
+            pass
+    try:
+        shutil.rmtree(path, onerror=_handle_remove_readonly)
+    except Exception:
+        try:
+            shutil.rmtree(path, ignore_errors=True)
+        except Exception:
+            pass
+
+@app.route("/api/convert/cleanup/<tid>", methods=["POST"])
+def ep_convert_cleanup(tid: str):
+    try:
+        tdir = os.path.join(WORK_DIR, tid)
+        safe_rmtree(tdir)
+        if tid in TASKS:
+            del TASKS[tid]
+        return jsonify({"ok": True, "message": "Cleanup executed"}), 200
+    except Exception as e:
+        return jsonify({"ok": True, "message": f"Cleanup finished: {clean_error_msg(str(e))}"}), 200
+
+# ── Neural Voice Studio (Headless VoiceStudio Integration) ─────────────────────
+def _neural_voice_worker(tid: str, text: str, options: dict, ref_audio_path: str = None):
+    try:
+        from neural_voice_engine import generate_neural_speech, get_compute_device
+        tdir = os.path.join(WORK_DIR, tid)
+        os.makedirs(tdir, exist_ok=True)
+        
+        def _prog_cb(stage: str, pct: int):
+            _upd(tid, stage=stage, progress=pct, status_text=stage)
+            
+        _upd(tid, status="processing", stage="Initializing Neural Engine...", progress=5, status_text="⚡ Initializing Engine...")
+        
+        res = generate_neural_speech(
+            text=text,
+            output_dir=tdir,
+            ref_audio_path=ref_audio_path,
+            ref_text=options.get("ref_text"),
+            instruct=options.get("instruct"),
+            language=options.get("language"),
+            speed=options.get("speed", 1.0),
+            guidance_scale=options.get("guidance_scale", 2.0),
+            num_step=options.get("num_step", 16),
+            seed=options.get("seed"),
+            effect_preset=options.get("effect_preset", "broadcast"),
+            progress_callback=_prog_cb
+        )
+        
+        out_filename = res["filename"]
+        out_path = res["output_path"]
+        dur = res["duration_seconds"]
+        gen_time = res["generation_time_s"]
+        dev = res["device"]
+        
+        # Also mirror file to AetherFlow's main downloads dir if present
+        downloads_dir = os.path.join(BASE_DIR, "downloads")
+        os.makedirs(downloads_dir, exist_ok=True)
+        shutil.copy2(out_path, os.path.join(downloads_dir, out_filename))
+        
+        _upd(
+            tid,
+            status="done",
+            progress=100,
+            stage="Synthesis Complete",
+            status_text="✨ Voice Synthesis Complete!",
+            result_file=out_filename,
+            download_url=f"/download/{tid}/{out_filename}",
+            duration=dur,
+            generation_time=gen_time,
+            device=dev,
+            format_type="audio"
+        )
+        _log("INFO", tid, f"Neural Voice generation complete: {out_filename} ({dur}s on {dev})")
+    except Exception as e:
+        err_msg = clean_error_msg(str(e))
+        _log("ERROR", tid, f"Neural Voice generation failed: {err_msg}")
+        _upd(tid, status="error", error=err_msg, stage="Failed", status_text=f"Error: {err_msg}")
+
+@app.route("/api/neural-voice/presets", methods=["GET"])
+def ep_neural_voice_presets():
+    try:
+        from neural_voice_engine import VOICE_DESIGN_PRESETS, get_compute_device
+        return jsonify({
+            "presets": VOICE_DESIGN_PRESETS,
+            "device": get_compute_device()
+        }), 200
+    except Exception as e:
+        return jsonify({"error": clean_error_msg(str(e))}), 500
+
+@app.route("/api/neural-voice/status", methods=["GET"])
+def ep_neural_voice_status():
+    try:
+        from neural_voice_engine import get_compute_device
+        dev = get_compute_device()
+        return jsonify({
+            "ok": True,
+            "engine": "OmniVoice / VoiceStudio Headless",
+            "device": dev,
+            "cuda_available": (dev == "cuda")
+        }), 200
+    except Exception as e:
+        return jsonify({"error": clean_error_msg(str(e))}), 500
+
+@app.route("/api/neural-voice/generate", methods=["POST"])
+def ep_neural_voice_generate():
+    try:
+        text = request.form.get("text", "").strip()
+        if not text:
+            return jsonify({"error": "Script text is required"}), 400
+            
+        # Parse synthesis options
+        options = {
+            "instruct": request.form.get("instruct", "").strip() or None,
+            "ref_text": request.form.get("ref_text", "").strip() or None,
+            "language": request.form.get("language", "Auto").strip(),
+            "speed": float(request.form.get("speed", 1.0)),
+            "guidance_scale": float(request.form.get("guidance_scale", 2.0)),
+            "num_step": int(request.form.get("num_step", 16)),
+            "seed": int(request.form.get("seed")) if request.form.get("seed") and request.form.get("seed").isdigit() else None,
+            "effect_preset": request.form.get("effect_preset", "broadcast").strip().lower()
+        }
+        
+        tid = str(uuid.uuid4())
+        tdir = os.path.join(WORK_DIR, tid)
+        os.makedirs(tdir, exist_ok=True)
+        
+        ref_audio_path = None
+        ref_file = request.files.get("ref_audio")
+        if ref_file and ref_file.filename:
+            ref_safe = secure_filename(ref_file.filename) or "reference_voice.wav"
+            ref_audio_path = os.path.join(tdir, f"ref_{ref_safe}")
+            ref_file.save(ref_audio_path)
+            
+        TASKS[tid] = {
+            "status": "processing",
+            "progress": 2,
+            "stage": "Job Queued",
+            "status_text": "Queued in Neural Voice Pipeline...",
+            "_t": time.time(),
+            "format_type": "audio",
+            "text_length": len(text),
+            "is_clone": bool(ref_audio_path)
+        }
+        
+        pool.submit(_neural_voice_worker, tid, text, options, ref_audio_path)
+        return jsonify({"task_id": tid, "status": "queued"}), 202
+    except Exception as e:
+        return jsonify({"error": clean_error_msg(str(e))}), 500
 
 @app.route("/api/status/<tid>")
 def ep_status(tid: str):
